@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { createHmac } from 'crypto';
 
 // Catch and log any unhandled errors so they appear in Railway logs
 process.on('uncaughtException', (err) => {
@@ -868,6 +869,67 @@ app.post('/api/admin/set-permanent-online', express.json(), (req, res) => {
   store.permanentOnlineUsernames = new Set(usernames.map(u => String(u).trim()).filter(Boolean));
   saveSnapshot();
   res.json({ ok: true, permanentOnline: [...store.permanentOnlineUsernames] });
+});
+
+// ── KUCOIN LIVE API ────────────────────────────────────────────
+// Railway proxies KuCoin so API keys never hit the browser.
+const KC_BASE = 'https://api-futures.kucoin.com';
+
+function kcHeaders(method, path, body = '') {
+  const secret = process.env.KUCOIN_API_SECRET || '';
+  const ts     = Date.now().toString();
+  const sign   = createHmac('sha256', secret)
+                   .update(ts + method.toUpperCase() + path + body)
+                   .digest('base64');
+  const pass   = createHmac('sha256', secret)
+                   .update(process.env.KUCOIN_PASSPHRASE || '')
+                   .digest('base64');
+  return {
+    'KC-API-KEY':         process.env.KUCOIN_API_KEY || '',
+    'KC-API-SIGN':        sign,
+    'KC-API-TIMESTAMP':   ts,
+    'KC-API-PASSPHRASE':  pass,
+    'KC-API-KEY-VERSION': '2',
+    'Content-Type':       'application/json',
+  };
+}
+
+// 15-second cache — avoids hammering KuCoin rate limits
+const _kc = { account: null, positions: null, history: null,
+              tAcc: 0, tPos: 0, tHist: 0 };
+const KC_TTL = 15_000;
+
+async function kcGet(path) {
+  const r = await fetch(KC_BASE + path, { headers: kcHeaders('GET', path) });
+  if (!r.ok) throw new Error(`KuCoin ${r.status}`);
+  return r.json();
+}
+
+app.get('/api/kucoin/account', async (_req, res) => {
+  try {
+    if (Date.now() - _kc.tAcc < KC_TTL) return res.json(_kc.account);
+    const data = await kcGet('/api/v1/account-overview?currency=USDT');
+    _kc.account = data; _kc.tAcc = Date.now();
+    res.json(data);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/api/kucoin/positions', async (_req, res) => {
+  try {
+    if (Date.now() - _kc.tPos < KC_TTL) return res.json(_kc.positions);
+    const data = await kcGet('/api/v1/positions');
+    _kc.positions = data; _kc.tPos = Date.now();
+    res.json(data);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/api/kucoin/history', async (_req, res) => {
+  try {
+    if (Date.now() - _kc.tHist < KC_TTL * 4) return res.json(_kc.history);
+    const data = await kcGet('/api/v1/fills?pageSize=50');
+    _kc.history = data; _kc.tHist = Date.now();
+    res.json(data);
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // ── MODEL BIT BOT DATA ─────────────────────────────────────────
