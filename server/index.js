@@ -974,6 +974,40 @@ app.get('/api/modelbit/state', (req, res) => {
   });
 });
 
+// ── MODEL W — STOCK SCANNER ────────────────────────────────────────────────────
+// Local Python bot (daily_scanner.py) pushes data here after each scan.
+// The React app reads from GET /api/modelw/* endpoints.
+let modelWState = null;
+const MODELW_TOKEN = 'mw2025';
+
+app.post('/api/modelw/update', (req, res) => {
+  const { token, watchlist, history, stats } = req.body || {};
+  if (token !== MODELW_TOKEN) return res.status(403).json({ error: 'forbidden' });
+  modelWState = {
+    watchlist: watchlist || null,
+    history:   history   || null,
+    stats:     stats     || null,
+    last_push: new Date().toISOString(),
+  };
+  console.log(`[modelw] state updated — stocks:${watchlist?.stocks?.length ?? 0}`);
+  res.json({ ok: true });
+});
+
+app.get('/api/modelw/watchlist', (_req, res) => {
+  if (!modelWState?.watchlist) return res.status(404).json({ error: 'no data yet — run daily_scanner.py' });
+  res.json(modelWState.watchlist);
+});
+
+app.get('/api/modelw/history', (_req, res) => {
+  if (!modelWState?.history) return res.status(404).json({ error: 'no data yet' });
+  res.json(modelWState.history);
+});
+
+app.get('/api/modelw/stats', (_req, res) => {
+  if (!modelWState?.stats) return res.status(404).json({ error: 'no data yet' });
+  res.json(modelWState.stats);
+});
+
 loadSnapshot();
 purgeRetiredVirtualUsers();
 
