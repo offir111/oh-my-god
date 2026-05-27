@@ -870,6 +870,37 @@ app.post('/api/admin/set-permanent-online', express.json(), (req, res) => {
   res.json({ ok: true, permanentOnline: [...store.permanentOnlineUsernames] });
 });
 
+// ── MODEL BIT BOT DATA ─────────────────────────────────────────
+// Simple in-memory store for the local Bitcoin bot to push status to.
+// The React app (stb-scanner.vercel.app) reads from GET /api/modelbit/status.
+// The local Python bot pushes via POST /api/modelbit/update using a shared token.
+let modelBitState = null;
+const MODELBIT_TOKEN = 'mb2025';
+
+app.post('/api/modelbit/update', (req, res) => {
+  const { token, portfolio, positions, btc_price, daily_trades, max_daily_trades } = req.body || {};
+  if (token !== MODELBIT_TOKEN) {
+    return res.status(403).json({ error: 'forbidden' });
+  }
+  modelBitState = {
+    portfolio:        portfolio        || {},
+    positions:        Array.isArray(positions) ? positions : [],
+    btc_price:        btc_price        ?? null,
+    daily_trades:     daily_trades     ?? 0,
+    max_daily_trades: max_daily_trades ?? 10,
+    last_push:        new Date().toISOString(),
+  };
+  console.log(`[modelbit] state updated — positions:${modelBitState.positions.length} btc:${modelBitState.btc_price}`);
+  res.json({ ok: true });
+});
+
+app.get('/api/modelbit/status', (_req, res) => {
+  if (!modelBitState) {
+    return res.status(404).json({ error: 'no data — bot has not pushed yet', _demo: true });
+  }
+  res.json(modelBitState);
+});
+
 loadSnapshot();
 purgeRetiredVirtualUsers();
 
