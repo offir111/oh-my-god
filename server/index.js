@@ -963,6 +963,17 @@ app.get('/api/modelbit/status', (_req, res) => {
   res.json(modelBitState);
 });
 
+// GET /api/modelbit/state — bot pulls its saved state (portfolio + positions) on startup
+app.get('/api/modelbit/state', (req, res) => {
+  const { token } = req.query;
+  if (token !== MODELBIT_TOKEN) return res.status(403).json({ error: 'forbidden' });
+  if (!modelBitState) return res.status(404).json({ error: 'no state yet' });
+  res.json({
+    portfolio: modelBitState.portfolio || {},
+    positions: modelBitState.positions || [],
+  });
+});
+
 loadSnapshot();
 purgeRetiredVirtualUsers();
 
