@@ -41,7 +41,7 @@ import virtualFeedRouter from './routes/virtualFeed.js';
 import { startFeedScheduler } from './lib/feedScheduler.js';
 import { VIRTUAL_USERS } from './data/virtualUsers.js';
 import Groq from 'groq-sdk';
-import { chatCompletionWithFallback, groqErrorForClient } from './lib/groqChat.js';
+import { chatCompletionWithFallback, groqErrorForClient, adaptParamsForModel } from './lib/groqChat.js';
 
 function groqForApiRoutes() {
   return new Groq({
@@ -422,10 +422,8 @@ app.post('/api/ai-voice-chat', async (req, res) => {
     } else {
       const voiceGroq = new Groq({ apiKey: process.env.GROQ_API_KEY, timeout: 45_000, maxRetries: 1 });
       response = await voiceGroq.chat.completions.create({
-        model: 'llama-3.1-8b-instant',
-        messages,
-        max_tokens: 900,
-        temperature: 0.7,
+        ...adaptParamsForModel({ messages, max_tokens: 900, temperature: 0.7 }, 'openai/gpt-oss-20b'),
+        model: 'openai/gpt-oss-20b',
       });
     }
     const raw = response.choices?.[0]?.message?.content?.trim() || '';

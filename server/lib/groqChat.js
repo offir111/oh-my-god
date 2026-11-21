@@ -2,12 +2,42 @@
  * Groq chat helpers: model fallback + Hebrew user-facing error messages.
  */
 
+// Groq כיבו את מודלי Llama ב-16.8.2026 — מחליפים אוטומטית גם אם משתנה סביבה ישן עדיין מוגדר ב-Railway
+const RETIRED_MODELS = {
+  'llama-3.3-70b-versatile': 'openai/gpt-oss-120b',
+  'llama-3.1-8b-instant': 'openai/gpt-oss-20b',
+  'llama3-70b-8192': 'openai/gpt-oss-120b',
+  'llama3-8b-8192': 'openai/gpt-oss-20b',
+  'qwen/qwen3-32b': 'openai/gpt-oss-120b',
+  'qwen/qwen3.6-27b': 'openai/gpt-oss-120b',
+  'meta-llama/llama-4-scout-17b-16e-instruct': 'openai/gpt-oss-120b',
+  'groq/compound': 'openai/gpt-oss-120b',
+  'groq/compound-mini': 'openai/gpt-oss-20b',
+};
+
+export function resolveModel(id) {
+  const m = String(id || '').trim();
+  return RETIRED_MODELS[m] || m;
+}
+
 function primaryModel() {
-  return process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+  return resolveModel(process.env.GROQ_MODEL || 'openai/gpt-oss-120b');
 }
 
 function fallbackModel() {
-  return process.env.GROQ_FALLBACK_MODEL || 'llama-3.1-8b-instant';
+  return resolveModel(process.env.GROQ_FALLBACK_MODEL || 'openai/gpt-oss-20b');
+}
+
+/**
+ * מודלי gpt-oss "חושבים" לפני התשובה, וטוקני החשיבה נספרים במכסת max_tokens.
+ * חשיבה קצרה + תוספת מכסה כדי שהתשובה עצמה לא תיחתך / תצא ריקה.
+ */
+export function adaptParamsForModel(params, model) {
+  if (!/gpt-oss/.test(model)) return params;
+  const out = { ...params, reasoning_effort: 'low', include_reasoning: false };
+  if (typeof params.max_tokens === 'number') out.max_tokens = params.max_tokens + 1024;
+  if (typeof params.max_completion_tokens === 'number') out.max_completion_tokens = params.max_completion_tokens + 1024;
+  return out;
 }
 
 function modelCandidates() {
@@ -42,7 +72,7 @@ export async function chatCompletionWithFallback(groq, params, logTag = 'groq') 
   for (let i = 0; i < models.length; i++) {
     const model = models[i];
     try {
-      const res = await groq.chat.completions.create({ ...params, model });
+      const res = await groq.chat.completions.create({ ...adaptParamsForModel(params, model), model });
       if (i > 0) console.warn(`[${logTag}] used fallback model=${model}`);
       return res;
     } catch (e) {
@@ -65,7 +95,7 @@ export async function streamCompletionWithFallback(groq, params, logTag = 'groq'
   for (let i = 0; i < models.length; i++) {
     const model = models[i];
     try {
-      const stream = await groq.chat.completions.create({ ...params, model, stream: true });
+      const stream = await groq.chat.completions.create({ ...adaptParamsForModel(params, model), model, stream: true });
       if (i > 0) console.warn(`[${logTag}] stream fallback model=${model}`);
       return stream;
     } catch (e) {
