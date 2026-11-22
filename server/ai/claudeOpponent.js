@@ -43,6 +43,24 @@ function buildSystemPrompt(side, virtualUser = null, isIntro = false) {
 6. אל תפתח ב"הנה" או "בוודאי" — קפוץ ישירות לתגובה`;
 }
 
+/** המודל החדש לא תמיד מכבד "עד 50 מילים" — חותכים בסוף משפט אחרי מספר המילים המותר */
+function wordCount(t) { return String(t).trim().split(/\s+/).filter(Boolean).length; }
+function trimToSentence(text, maxWords) {
+  const t = String(text).trim();
+  if (wordCount(t) <= maxWords) return t;
+  const words = t.split(/(\s+)/);
+  let out = '';
+  let n = 0;
+  for (const w of words) {
+    out += w;
+    if (w.trim()) n++;
+    if (n >= maxWords && /[.!?…]["”׳]?$/.test(w.trim())) return out.trim();
+    if (n >= maxWords + 25) break;
+  }
+  const lastEnd = Math.max(out.lastIndexOf('. '), out.lastIndexOf('? '), out.lastIndexOf('! '));
+  return (lastEnd > 40 ? out.slice(0, lastEnd + 1) : out).trim();
+}
+
 export async function getAIResponse({ side, history, phase, virtualUser = null }) {
   const isIntro = history.length === 0 && !!virtualUser;
   const systemPrompt = buildSystemPrompt(side, virtualUser, isIntro);
@@ -64,7 +82,7 @@ export async function getAIResponse({ side, history, phase, virtualUser = null }
       },
       'groq-turn',
     );
-    const text = response.choices[0].message.content.trim();
+    const text = trimToSentence(response.choices[0].message.content.trim(), virtualUser ? 120 : 60);
     console.log(`[groq] response OK — ${text.slice(0, 60)}...`);
     return text;
   } catch (e) {
@@ -95,13 +113,17 @@ export async function streamAIResponse({ side, history, phase, virtualUser = nul
   let fullText = '';
   let chunkCount = 0;
   console.log(`[groq] Starting to iterate chunks...`);
+  const maxWords = virtualUser ? 120 : 60;
   for await (const chunk of stream) {
     const delta = chunk.choices?.[0]?.delta?.content || '';
     if (delta) {
       chunkCount++;
       fullText += delta;
-      console.log(`[groq] chunk #${chunkCount} — ${delta.length} chars: "${delta.substring(0, 20)}..."`);
       await onChunk(delta);
+      // תשובה קצרה: עוצרים בסוף המשפט שאחרי מגבלת המילים
+      const n = wordCount(fullText);
+      if (n >= maxWords && /[.!?…]\s*$/.test(fullText)) break;
+      if (n >= maxWords + 25) { fullText = trimToSentence(fullText, maxWords); break; }
     }
   }
   console.log(`[groq] stream FINISHED — ${chunkCount} chunks, ${fullText.length} total chars`);
