@@ -35,8 +35,10 @@ function fallbackModel() {
 export function adaptParamsForModel(params, model) {
   if (!/gpt-oss/.test(model)) return params;
   const out = { ...params, reasoning_effort: 'low', include_reasoning: false };
-  if (typeof params.max_tokens === 'number') out.max_tokens = params.max_tokens + 1024;
-  if (typeof params.max_completion_tokens === 'number') out.max_completion_tokens = params.max_completion_tokens + 1024;
+  // תוספת קטנה בלבד לחשיבה: תוספת גדולה גורמת למודל לכתוב תשובות ארוכות מדי (התגלה בדיון מול AI)
+  const extra = 320;
+  if (typeof params.max_tokens === 'number') out.max_tokens = params.max_tokens + extra;
+  if (typeof params.max_completion_tokens === 'number') out.max_completion_tokens = params.max_completion_tokens + extra;
   return out;
 }
 
