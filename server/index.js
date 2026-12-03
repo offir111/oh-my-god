@@ -191,19 +191,23 @@ app.get('/api/tv-proxy', async (req, res) => {
 
     if (isPlaylist) {
       const text = await upstream.text();
-      // base URL for resolving relative paths inside the manifest
-      const baseUrl = raw.substring(0, raw.lastIndexOf('/') + 1);
+      // base URL for resolving relative paths — the final URL after redirects (e.g. jmp2.uk → pluto.tv)
+      const baseUrl = upstream.url || raw;
       // x-forwarded-proto is set to 'https' by Railway's edge; req.protocol is 'http' internally
       const proto = (req.get('x-forwarded-proto') || '').split(',')[0].trim() || req.protocol;
       const selfProxyBase = `${proto}://${req.get('host')}/api/tv-proxy?url=`;
 
+      const proxify = (u) => selfProxyBase + encodeURIComponent(new URL(u, baseUrl).href);
       const rewritten = text.split('\n').map(line => {
         const t = line.trim();
-        if (!t || t.startsWith('#')) return line; // comment or empty
-        try {
-          const abs = t.startsWith('http') ? t : baseUrl + t;
-          return selfProxyBase + encodeURIComponent(abs);
-        } catch { return line; }
+        if (!t) return line;
+        if (t.startsWith('#')) {
+          // tags like #EXT-X-MEDIA / #EXT-X-KEY / #EXT-X-MAP carry URI="..." (audio, subtitles, keys)
+          return line.replace(/URI="([^"]+)"/g, (m, u) => {
+            try { return `URI="${proxify(u)}"`; } catch { return m; }
+          });
+        }
+        try { return proxify(t); } catch { return line; }
       }).join('\n');
 
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
