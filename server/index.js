@@ -499,6 +499,50 @@ app.post('/api/persona-chat', async (req, res) => {
   }
 });
 
+// ─── Simli — פנים אנושיות בווידאו חי ───────────────────────────────────────
+// מזהי הפנים אינם סודיים. המפתח נשמר רק במשתנה הסביבה SIMLI_API_KEY (Railway → Variables).
+const SIMLI_FACES = {
+  maya: process.env.SIMLI_FACE_MAYA || '14c60d62-6ebf-424d-b626-1f4f91c33b04', // Anna — פנים מוכנות מהספרייה של Simli
+  uriel: process.env.SIMLI_FACE_URIEL || '3bad681f-1b4a-4507-bc54-fbc675c191b7', // Victor — פנים מוכנות מהספרייה של Simli
+  meir: process.env.SIMLI_FACE_MEIR || '99767950-9d68-4783-a305-9118006d3363', // Mateo — פנים מוכנות מהספרייה של Simli
+  alon: process.env.SIMLI_FACE_ALON || '9fcd5739-bf66-49a5-b525-d02d7f0bc2fc', // Hank — פנים מוכנות מהספרייה של Simli
+};
+const simliRate = new Map(); // הגבלת קצב פשוטה לכל IP — כדי שלא ישרפו את הדקות
+app.get('/api/simli-config', (_req, res) => {
+  res.json({
+    enabled: !!process.env.SIMLI_API_KEY,
+    faces: Object.fromEntries(Object.entries(SIMLI_FACES).map(([k, v]) => [k, !!v])),
+  });
+});
+app.post('/api/simli-token', async (req, res) => {
+  const apiKey = process.env.SIMLI_API_KEY;
+  const faceId = SIMLI_FACES[req.body?.persona];
+  if (!apiKey || !faceId) return res.status(503).json({ error: 'simli not configured' });
+  const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim();
+  const now = Date.now();
+  const hits = (simliRate.get(ip) || []).filter(t => now - t < 3_600_000);
+  if (hits.length >= 20) return res.status(429).json({ error: 'too many sessions' });
+  hits.push(now);
+  simliRate.set(ip, hits);
+  try {
+    const r = await fetch('https://api.simli.ai/compose/token', {
+      method: 'POST',
+      headers: { 'x-simli-api-key': apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ faceId, maxSessionLength: 600, maxIdleTime: 120, handleSilence: true }),
+    });
+    const t = await r.text();
+    if (!r.ok) {
+      console.error('[simli] token error', r.status, t.slice(0, 300));
+      return res.status(502).json({ error: 'simli upstream error' });
+    }
+    const { session_token } = JSON.parse(t);
+    res.json({ session_token });
+  } catch (e) {
+    console.error('[simli] token error', e.message);
+    res.status(500).json({ error: 'simli error' });
+  }
+});
+
 // ElevenLabs TTS — eleven_multilingual_v2 supports Hebrew
 const ELEVENLABS_VOICE_MAP = {
   1:  '3gRjssTCTqbHGck8mIv7', // קריין גברי
@@ -520,14 +564,16 @@ const ELEVENLABS_VOICE_MAP = {
 };
 
 app.post('/api/elevenlabs-tts', async (req, res) => {
-  const { text, characterId, lang } = req.body || {};
+  const { text, characterId, lang, format } = req.body || {};
   if (!text || typeof text !== 'string') return res.status(400).json({ error: 'missing text' });
+  // format: 'pcm16' — PCM16 16kHz mono בשביל הווידאו החי של Simli
+  const wantPcm = format === 'pcm16';
 
   const apiKey = 'sk_82f7f6de950fcbcc9cc54e1108e7b330ebd2e88f4897dee9';
   const voiceId = ELEVENLABS_VOICE_MAP[characterId] || 'pNInz6obpgDQGcFmaJgB';
 
   try {
-    const upstream = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+    const upstream = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}${wantPcm ? '?output_format=pcm_16000' : ''}`, {
       method: 'POST',
       headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -543,7 +589,7 @@ app.post('/api/elevenlabs-tts', async (req, res) => {
       return res.status(502).json({ error: 'ElevenLabs upstream error' });
     }
     const buf = await upstream.arrayBuffer();
-    res.set('Content-Type', 'audio/mpeg');
+    res.set('Content-Type', wantPcm ? 'audio/pcm' : 'audio/mpeg');
     res.set('Cache-Control', 'no-store');
     res.send(Buffer.from(buf));
   } catch (e) {
