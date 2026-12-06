@@ -1,5 +1,6 @@
 import { store, isValidTurn, advanceTurn, updateUserScore, saveSnapshot, isUsernameBlocked } from '../store/memory.js';
 import { recordMessageTopics } from '../lib/topicTracking.js';
+import { VIRTUAL_USERS, CONVERSATION_PERSONA_IDS } from '../data/virtualUsers.js';
 
 // Lazy-load AI functions to prevent startup crash if groq-sdk has issues
 async function getAIResponse(...args) {
@@ -45,6 +46,27 @@ export function registerDebate(io) {
       socket.join(debateId);
       socket.emit('DEBATE_REJOINED', { debateId });
       console.log(`[debate] ${username} rejoined ${debateId} as ${side}`);
+    });
+
+    // החלפת דמות ה־AI באמצע הדיון (הריבועים הקטנים מתחת לחלונית הדובר) — רק לדמות מאותה קבוצה
+    socket.on('SWITCH_AI_PERSONA', ({ debateId, personaId }) => {
+      const debate = store.debates.get(debateId);
+      if (!debate || !debate.isAI || debate.phase === 'finished') return;
+      const humanSide = debate.aiSide === 'believer' ? 'atheist' : 'believer';
+      if (debate[humanSide]?.socketId !== socket.id) return;
+      if (debate.isAITurn) return; // לא מחליפים באמצע תשובה של ה־AI
+      const vu = VIRTUAL_USERS.find(u => u.id === personaId);
+      if (!vu || !CONVERSATION_PERSONA_IDS.has(vu.id) || vu.side !== debate.aiSide) return;
+      if (debate.virtualOpponent?.id === vu.id) return;
+      debate.virtualOpponent = vu;
+      debate[debate.aiSide].username = vu.displayName;
+      io.to(debateId).emit('AI_PERSONA_CHANGED', { aiSide: debate.aiSide, username: vu.displayName });
+      // הדמות החדשה מציגה את עצמה בקצרה (התור נשאר אצל המשתמש)
+      const first = vu.displayName.split(' ')[0] === 'הרב' ? vu.displayName.split(' ').slice(0, 2).join(' ') : vu.displayName.split(' ')[0];
+      const hiMsg = { side: debate.aiSide, content: `היי, כאן ${first}. ממשיכים מאיפה שעצרנו?`, timestamp: Date.now(), isAI: true };
+      debate.textMessages.push(hiMsg);
+      io.to(debateId).emit('TEXT_MESSAGE_RECEIVED', hiMsg);
+      console.log(`[debate] ${debateId} AI persona switched to ${vu.displayName}`);
     });
 
     socket.on('SEND_TEXT_MESSAGE', async ({ debateId, content }) => {
