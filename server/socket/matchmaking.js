@@ -1,6 +1,6 @@
 import { v4 as uuid } from 'uuid';
 import { store, createDebateState, registerUserFromSocket, isUsernameBlocked } from '../store/memory.js';
-import { getRandomVirtualOpponent } from '../data/virtualUsers.js';
+import { getRandomVirtualOpponent, VIRTUAL_USERS, CONVERSATION_PERSONA_IDS } from '../data/virtualUsers.js';
 
 export function registerMatchmaking(io) {
   io.on('connection', (socket) => {
@@ -121,7 +121,7 @@ export function registerMatchmaking(io) {
       console.log(`[switch-to-human] ${username} switched from virtual to ${humanUser.username} → ${newDebateId}`);
     });
 
-    socket.on('REQUEST_AI_DEBATE', ({ username, side, firstMessage }) => {
+    socket.on('REQUEST_AI_DEBATE', ({ username, side, firstMessage, persona }) => {
       if (!isValidMatchUser(username, side)) {
         socket.emit('MATCH_ERROR', { message: 'פרטי משתמש לא תקינים' });
         return;
@@ -138,7 +138,9 @@ export function registerMatchmaking(io) {
       const debateId = uuid();
 
       // Pick a virtual persona for the AI opponent
-      const virtualOpponent = getRandomVirtualOpponent(side);
+      // אם המשתמש בחר דמות בדף «בחר יריב AI» — משתמשים בה (רק מ־6 הדמויות ורק מהצד הנגדי), אחרת אקראית
+      const chosen = VIRTUAL_USERS.find(u => u.id === persona && CONVERSATION_PERSONA_IDS.has(u.id) && u.side === aiSide);
+      const virtualOpponent = chosen || getRandomVirtualOpponent(side);
       const aiDisplayName = virtualOpponent ? virtualOpponent.displayName : 'AI';
 
       const believerInfo = side === 'believer'
