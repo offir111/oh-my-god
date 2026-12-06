@@ -73,17 +73,19 @@ export function registerDebate(io) {
       const debate = store.debates.get(debateId);
       console.log(`[debate] SEND_TEXT_MESSAGE debateId=${debateId} found=${!!debate} phase=${debate?.phase} validTurn=${debate ? isValidTurn(debate, socket.id, store) : 'n/a'} turn=${debate?.turn}`);
       if (!debate || debate.phase !== 'text') return;
-      if (!isValidTurn(debate, socket.id, store)) return;
       if (!content?.trim()) return;
-
+      // שלב הטקסט בלי תורות: כל משתתף יכול לכתוב בכל רגע (רק משתתפים, לא צופים)
       const user = store.users.get(socket.id);
+      if (!user || !['believer', 'atheist'].includes(user.side)) return;
       const side = user.side;
-      const msg = { side, content: content.trim(), timestamp: Date.now() };
+      if (debate[side]?.socketId !== socket.id) return;
+      if (!debate.isAI && debate.textCount[side] >= TEXT_LIMIT) return;
+      const msg = { side, content: content.trim().slice(0, 4000), timestamp: Date.now() };
 
       debate.textMessages.push(msg);
       debate.textCount[side]++;
       recordMessageTopics(store, msg.content);
-      advanceTurn(debate);
+      debate.turn = side === 'believer' ? 'atheist' : 'believer'; // לתצוגה בלבד — לא חוסם כתיבה
 
       io.to(debateId).emit('TEXT_MESSAGE_RECEIVED', msg);
       io.to(debateId).emit('TURN_CHANGED', { turn: debate.turn });
@@ -95,9 +97,14 @@ export function registerDebate(io) {
       }
 
       console.log(`[debate] after user message: isAI=${debate.isAI} isAITurn=${debate.isAITurn} — triggering AI=${debate.isAI && !debate.isAITurn}`);
-      if (debate.isAI && !debate.isAITurn) {
-        console.log(`[debate] CALLING handleAITextTurn`);
-        await handleAITextTurn(io, debate);
+      if (debate.isAI) {
+        if (debate.isAITurn) {
+          // ה־AI עדיין עונה — יענה גם על ההודעה החדשה מיד כשיסיים
+          debate.aiNeedsReply = true;
+        } else {
+          console.log(`[debate] CALLING handleAITextTurn`);
+          await handleAITextTurn(io, debate);
+        }
       }
     });
 
@@ -198,6 +205,11 @@ async function handleAITextTurn(io, debate) {
     advanceTurn(debate);
     io.to(debate.id).emit('AI_STREAM_ERROR');
     io.to(debate.id).emit('TURN_CHANGED', { turn: debate.turn });
+  }
+  // המשתמש כתב עוד בזמן שה־AI ענה — עונים גם על זה
+  if (debate.aiNeedsReply && debate.phase === 'text') {
+    debate.aiNeedsReply = false;
+    await handleAITextTurn(io, debate);
   }
 }
 
