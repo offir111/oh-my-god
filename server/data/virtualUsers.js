@@ -441,10 +441,14 @@ ${ADVISOR_BASE}
   },
 ];
 
+/** הדמויות שמשתתפות בשיחות עם היוזר: מאיה, אלון, אוריאל | הרב חנן, מאיר, חייקי */
+export const CONVERSATION_PERSONA_IDS = new Set(['vu_14', 'vu_15', 'vu_19', 'vu_16', 'vu_17', 'vu_18']);
+
 /** מחזיר וירטואלי אקראי מהצד הנגדי */
 export function getRandomVirtualOpponent(userSide) {
   const oppositeSide = userSide === 'believer' ? 'atheist' : 'believer';
-  const candidates = VIRTUAL_USERS.filter(u => u.side === oppositeSide);
+  // בשיחות עם היוזר מופיעות רק 6 הדמויות החדשות (שאר הדמויות נשארות לבלוג ולרשימת החברים)
+  const candidates = VIRTUAL_USERS.filter(u => u.side === oppositeSide && CONVERSATION_PERSONA_IDS.has(u.id));
   return candidates[Math.floor(Math.random() * candidates.length)];
 }
 

@@ -306,6 +306,13 @@ Keep answers short — one or two sentences max.`,
 כל מילה שלך כבדה ומשמעותית. דבר מתוך אהבה אין-סופית לנשמה שמולך.${VOICE_ADVISOR_STYLE}`,
 };
 
+// 6 הדמויות החדשות גם בסימולטור השיחה (מזהים 11–16) — אותה אישיות כמו בדיונים
+export const SIM_PERSONA_IDS = { 11: 'vu_14', 12: 'vu_15', 13: 'vu_19', 14: 'vu_16', 15: 'vu_17', 16: 'vu_18' };
+for (const [cid, vuId] of Object.entries(SIM_PERSONA_IDS)) {
+  const vu = VIRTUAL_USERS.find(u => u.id === vuId);
+  if (vu) VOICE_CHAR_PROMPTS[cid] = vu.systemPrompt;
+}
+
 const FACT_CHECK_SUFFIX = `
 
 זהה טעויות עובדתיות בדברי המשתמש.
@@ -414,7 +421,7 @@ app.post('/api/ai-voice-chat', async (req, res) => {
   ];
 
   try {
-    const HEBREW_CHAR_IDS = [1, 2, 3, 4, 5, 9, 10];
+    const HEBREW_CHAR_IDS = [1, 2, 3, 4, 5, 9, 10, 11, 12, 13, 14, 15, 16];
     const isHebrew = HEBREW_CHAR_IDS.includes(Number(characterId));
     const isSimulator = Number(characterId) === 1;
     let response;
@@ -504,6 +511,12 @@ const ELEVENLABS_VOICE_MAP = {
   8:  'ErXwobaYiN019PkySvjV', // דובר ספרדית — Antoni (multilingual)
   9:  'VR6AewLTigWG4xSOukaG', // דובר אידיש — Arnold
   10: 'mNltV315CbDeheQKBRaG', // אלוהים — משה
+  11: 'nuVtpPA1A7SQPqVRggLF', // מאיה — אורית
+  12: '3gRjssTCTqbHGck8mIv7', // אלון — קריין רדיו
+  13: 'mNltV315CbDeheQKBRaG', // אוריאל — משה
+  14: 'mNltV315CbDeheQKBRaG', // הרב חנן — משה
+  15: '3gRjssTCTqbHGck8mIv7', // מאיר — קריין רדיו
+  16: 'nuVtpPA1A7SQPqVRggLF', // חייקי — אורית
 };
 
 app.post('/api/elevenlabs-tts', async (req, res) => {
