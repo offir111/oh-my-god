@@ -43,6 +43,20 @@ function buildSystemPrompt(side, virtualUser = null, isIntro = false) {
 6. אל תפתח ב"הנה" או "בוודאי" — קפוץ ישירות לתגובה`;
 }
 
+/**
+ * תזכורת אחרונה לפני התשובה (המודל מכבד יותר הנחיות שמופיעות בסוף):
+ * העובדות הקבועות של הדמות + איסור על ציטוטים מומצאים.
+ */
+function personaReminder(virtualUser) {
+  if (!virtualUser?.systemPrompt) return [];
+  const m = virtualUser.systemPrompt.match(/עובדות קבועות[^:]*:\s*([^\n]+)/);
+  const facts = m ? `העובדות הקבועות עליך, בדיוק כך ובלי שום שינוי במספרים: ${m[1].trim()}\n` : '';
+  return [{
+    role: 'system',
+    content: `${facts}אל תייחס שום ציטוט לחז"ל, לגמרא, לרמב"ם, לרבי כלשהו או לכל ספר או אדם, אלא אם זה פסוק או משפט מפורסם שאתה בטוח בו במאה אחוז. אם אינך בטוח — אמור את הרעיון במילים שלך בלי לייחס. ענה ב־2–4 משפטים קצרים.`,
+  }];
+}
+
 /** המודל החדש לא תמיד מכבד "עד 50 מילים" — חותכים בסוף משפט אחרי מספר המילים המותר */
 function wordCount(t) { return String(t).trim().split(/\s+/).filter(Boolean).length; }
 function trimToSentence(text, maxWords) {
@@ -75,9 +89,11 @@ export async function getAIResponse({ side, history, phase, virtualUser = null }
       getClient(),
       {
         max_tokens: maxTok,
+        ...(virtualUser ? { temperature: 0.4 } : {}),
         messages: [
           { role: 'system', content: systemPrompt },
           ...(messages.length > 0 ? messages : [{ role: 'user', content: 'שלום, ספר לי על עצמך.' }]),
+        ...personaReminder(virtualUser),
         ],
       },
       'groq-turn',
@@ -103,9 +119,11 @@ export async function streamAIResponse({ side, history, phase, virtualUser = nul
     getClient(),
     {
       max_tokens: maxTokStream,
+      ...(virtualUser ? { temperature: 0.4 } : {}),
       messages: [
         { role: 'system', content: systemPrompt },
         ...(messages.length > 0 ? messages : [{ role: 'user', content: 'שלום, ספר לי על עצמך.' }]),
+        ...personaReminder(virtualUser),
       ],
     },
     'groq-stream',
