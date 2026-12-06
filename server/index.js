@@ -553,8 +553,8 @@ const ELEVENLABS_VOICE_MAP = {
   4:  'mNltV315CbDeheQKBRaG', // הררי — משה
   5:  'mNltV315CbDeheQKBRaG', // ראש ממשלה — משה
   6:  'yoZ06aMxZJJ28mfd3POQ', // טראמפ — Sam (raspy, assertive)
-  7:  'ErXwobaYiN019PkySvjV', // דובר אנגלית — Antoni
-  8:  'ErXwobaYiN019PkySvjV', // דובר ספרדית — Antoni (multilingual)
+  7:  '3gRjssTCTqbHGck8mIv7', // אלון לביא · English — הקול של אלון
+  8:  '3gRjssTCTqbHGck8mIv7', // אלון לביא · Español — הקול של אלון
   9:  'VR6AewLTigWG4xSOukaG', // דובר אידיש — Arnold
   10: 'mNltV315CbDeheQKBRaG', // אלוהים — משה
   11: 'nuVtpPA1A7SQPqVRggLF', // מאיה — אורית
@@ -581,7 +581,8 @@ app.post('/api/elevenlabs-tts', async (req, res) => {
       body: JSON.stringify({
         text: text.slice(0, 1000),
         model_id: 'eleven_v3',
-        language_code: 'he',
+        // השפה לפי הדובר (אנגלית/ספרדית/עברית) — לא לכפות עברית על טקסט באנגלית
+        language_code: ({ en: 'en', es: 'es' })[String(lang || '').slice(0, 2)] || 'he',
         voice_settings: { stability: 0.5, similarity_boost: 0.75, use_speaker_boost: true, speed: 1.2 },
       }),
     });
