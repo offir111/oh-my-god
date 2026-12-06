@@ -40,6 +40,7 @@ import adminRouter from './routes/admin.js';
 import virtualFeedRouter from './routes/virtualFeed.js';
 import { startFeedScheduler } from './lib/feedScheduler.js';
 import { VIRTUAL_USERS } from './data/virtualUsers.js';
+import { getAIResponse } from './ai/claudeOpponent.js';
 import Groq from 'groq-sdk';
 import { chatCompletionWithFallback, groqErrorForClient, adaptParamsForModel } from './lib/groqChat.js';
 
@@ -470,6 +471,24 @@ app.post('/api/ai-voice-chat', async (req, res) => {
   } catch (e) {
     const ge = groqErrorForClient(e);
     res.status(500).json({ error: ge.error, code: ge.code, detail: ge.detail });
+  }
+});
+
+// דף תצוגה של דמות (למשל /maya): שיחה חופשית עם פרסונה וירטואלית לפי מזהה
+app.post('/api/persona-chat', async (req, res) => {
+  const { personaId, history } = req.body || {};
+  const vu = VIRTUAL_USERS.find(u => u.id === personaId);
+  if (!vu) return res.status(404).json({ error: 'persona not found' });
+  const hist = (Array.isArray(history) ? history : [])
+    .filter(m => m && typeof m.content === 'string' && m.content.trim())
+    .slice(-12)
+    .map(m => ({ side: m.fromAi ? vu.side : 'user', content: m.content.slice(0, 1000) }));
+  try {
+    const reply = await getAIResponse({ side: vu.side, history: hist, phase: 'text', virtualUser: vu });
+    res.json({ reply });
+  } catch (e) {
+    const ge = groqErrorForClient(e);
+    res.status(500).json({ error: ge.error });
   }
 });
 
