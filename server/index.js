@@ -506,6 +506,8 @@ const SIMLI_FACES = {
   uriel: process.env.SIMLI_FACE_URIEL || '3bad681f-1b4a-4507-bc54-fbc675c191b7', // Victor — פנים מוכנות מהספרייה של Simli
   meir: process.env.SIMLI_FACE_MEIR || '99767950-9d68-4783-a305-9118006d3363', // Mateo — פנים מוכנות מהספרייה של Simli
   alon: process.env.SIMLI_FACE_ALON || '9fcd5739-bf66-49a5-b525-d02d7f0bc2fc', // Hank — פנים מוכנות מהספרייה של Simli
+  chaiki: process.env.SIMLI_FACE_CHAIKI || 'c060fe44-9b14-43e8-b92c-83a0e230db11', // Kate — פנים מוכנות מהספרייה של Simli
+  hanan: process.env.SIMLI_FACE_HANAN || '3bad681f-1b4a-4507-bc54-fbc675c191b7', // Victor (כמו אוריאל — בצד השני, לא נפגשים בדיון)
 };
 const simliRate = new Map(); // הגבלת קצב פשוטה לכל IP — כדי שלא ישרפו את הדקות
 app.get('/api/simli-config', (_req, res) => {
