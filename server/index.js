@@ -404,7 +404,9 @@ app.post('/api/ai-voice-chat', async (req, res) => {
   const systemPrompt = charBase
     + voiceChatTopicBlock(topicSide)
     + voiceChatModeBlock(conversationMode, isAiLeadBootstrap)
-    + FACT_CHECK_SUFFIX;
+    + FACT_CHECK_SUFFIX
+    // דמויות עם קול ElevenLabs v3 — סימוני רגש שהקול מבצע (צחוק, אנחה…), ומוסתרים מהטקסט שעל המסך
+    + ([1, 11, 12, 13, 14, 15, 16].includes(Number(characterId)) ? '\n\nמדי פעם, רק כשזה באמת מתאים רגשית, שלב בתחילת משפט סימון רגש קצר באנגלית בסוגריים מרובעים, למשל [laughs], [chuckles], [sighs], [thoughtful], [excited], [whispers], [warmly]. לכל היותר סימון אחד בתשובה, ובלי לכתוב עליו או להסביר אותו.' : '');
 
   const historyMessages = Array.isArray(history) ? history.slice(-8).map(m => ({
     role: m.from === 'user' ? 'user' : 'assistant',
@@ -584,7 +586,7 @@ app.post('/api/elevenlabs-tts', async (req, res) => {
         model_id: 'eleven_v3',
         // השפה לפי הדובר (אנגלית/ספרדית/עברית) — לא לכפות עברית על טקסט באנגלית
         language_code: ({ en: 'en', es: 'es' })[String(lang || '').slice(0, 2)] || 'he',
-        voice_settings: { stability: 0.5, similarity_boost: 0.75, use_speaker_boost: true, speed: 1.2 },
+        voice_settings: { stability: 0.5, similarity_boost: 0.75, use_speaker_boost: true, speed: 1.0 }, // מהירות טבעית (1.2 נשמע מהיר ולא אנושי)
       }),
     });
     if (!upstream.ok) {
