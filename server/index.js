@@ -41,6 +41,7 @@ import virtualFeedRouter from './routes/virtualFeed.js';
 import { startFeedScheduler } from './lib/feedScheduler.js';
 import { VIRTUAL_USERS } from './data/virtualUsers.js';
 import { getAIResponse } from './ai/claudeOpponent.js';
+import { claudeEnabled, claudeComplete, CLAUDE_MODEL } from './lib/claudeChat.js';
 import Groq from 'groq-sdk';
 import { chatCompletionWithFallback, groqErrorForClient, adaptParamsForModel } from './lib/groqChat.js';
 
@@ -428,7 +429,21 @@ app.post('/api/ai-voice-chat', async (req, res) => {
     const isHebrew = HEBREW_CHAR_IDS.includes(Number(characterId));
     const isSimulator = Number(characterId) === 1;
     let response;
-    if (isHebrew) {
+    // Claude כמוח (אם יש ANTHROPIC_API_KEY) — לכל דוברי הסימולטור; בתקלה ממשיכים ל־Groq
+    if (claudeEnabled()) {
+      try {
+        const content = await claudeComplete({ messages, max_tokens: isSimulator ? 1600 : 700 });
+        if (content) {
+          response = { choices: [{ message: { content } }] };
+          console.log(`[ai-voice-chat] claude ${CLAUDE_MODEL} char=${characterId}`);
+        }
+      } catch (e) {
+        console.error('[ai-voice-chat] claude error — falling back to Groq:', e.status, e.message);
+      }
+    }
+    if (response) {
+      // כבר יש תשובה מ־Claude
+    } else if (isHebrew) {
       response = await chatCompletionWithFallback(
         groqForApiRoutes(),
         { max_tokens: isSimulator ? 1200 : 200, messages },

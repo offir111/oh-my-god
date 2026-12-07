@@ -1,5 +1,6 @@
 import Groq from 'groq-sdk';
 import { chatCompletionWithFallback, streamCompletionWithFallback } from '../lib/groqChat.js';
+import { claudeEnabled, claudeComplete, claudeStream, CLAUDE_MODEL } from '../lib/claudeChat.js';
 
 let client = null;
 function getClient() {
@@ -83,6 +84,24 @@ export async function getAIResponse({ side, history, phase, virtualUser = null }
   const logName = virtualUser ? virtualUser.username : side;
   // דמויות וירטואליות — יועץ/חבר: אפשר תשובות עשירות יותר
   const maxTok = virtualUser ? 600 : 200;
+  // Claude כמוח הדמויות (אם יש מפתח) — עברית טבעית ופחות המצאות; בתקלה חוזרים ל־Groq
+  if (claudeEnabled()) {
+    try {
+      const raw = await claudeComplete({
+        max_tokens: maxTok,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          ...(messages.length > 0 ? messages : [{ role: 'user', content: 'שלום, ספר לי על עצמך.' }]),
+          ...personaReminder(virtualUser),
+        ],
+      });
+      const text = trimToSentence(raw, virtualUser ? 120 : 60);
+      console.log(`[claude] ${CLAUDE_MODEL} OK — persona=${logName} — ${text.slice(0, 60)}...`);
+      if (text) return text;
+    } catch (e) {
+      console.error('[claude] error — falling back to Groq:', e.status, e.message);
+    }
+  }
   console.log(`[groq] calling API — persona=${logName} phase=${phase} historyLen=${history.length} max_tokens=${maxTok}`);
   try {
     const response = await chatCompletionWithFallback(
@@ -114,6 +133,31 @@ export async function streamAIResponse({ side, history, phase, virtualUser = nul
 
   const logName = virtualUser ? virtualUser.username : side;
   const maxTokStream = virtualUser ? 600 : 200;
+  if (claudeEnabled()) {
+    let sent = '';
+    try {
+      const maxW = virtualUser ? 120 : 60;
+      for await (const delta of claudeStream({
+        max_tokens: maxTokStream,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          ...(messages.length > 0 ? messages : [{ role: 'user', content: 'שלום, ספר לי על עצמך.' }]),
+          ...personaReminder(virtualUser),
+        ],
+      })) {
+        sent += delta;
+        await onChunk(delta);
+        const n = wordCount(sent);
+        if (n >= maxW && /[.!?…]\s*$/.test(sent)) break;
+        if (n >= maxW + 25) { sent = trimToSentence(sent, maxW); break; }
+      }
+      console.log(`[claude] ${CLAUDE_MODEL} stream OK — persona=${logName} — ${sent.length} chars`);
+      if (sent.trim()) return sent.trim();
+    } catch (e) {
+      console.error('[claude] stream error:', e.status, e.message);
+      if (sent.trim()) return sent.trim(); // חלק כבר נשלח למשתמש — לא מתחילים מחדש
+    }
+  }
   console.log(`[groq] STREAM START — persona=${logName} phase=${phase} historyLen=${history.length} max_tokens=${maxTokStream}`);
   const stream = await streamCompletionWithFallback(
     getClient(),
