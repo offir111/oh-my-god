@@ -384,6 +384,25 @@ function voiceChatModeBlock(conversationMode, bootstrapAiQuestion) {
 הרחב, הגב, שאל — בצורה אנושית וטבעית. כשנשאלת שאלה לימודית, ענה בהרחבה עם רקע וידע.`;
 }
 
+/** מנקה תשובת דובר: מוציא את הטקסט מתוך JSON שבור/חתוך ("reply":"...") ומסיר שאריות סימני JSON */
+function cleanVoiceReply(text) {
+  let t = String(text || '').trim();
+  if (/^\s*[{\[]|"reply"\s*:/.test(t)) {
+    const m = t.match(/"reply"\s*:\s*"((?:[^"\\]|\\.)*)/);
+    if (m) {
+      let inner = m[1];
+      try { inner = JSON.parse(`"${inner.replace(/\\$/, '')}"`); } catch {
+        inner = inner.replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+      }
+      t = inner.trim();
+    } else {
+      t = t.replace(/^[\s{\[]+/, '').replace(/[\s}\]]+$/, '');
+    }
+  }
+  t = t.replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
+  return t || 'מצטער, לא הצלחתי לענות.';
+}
+
 app.post('/api/ai-voice-chat', async (req, res) => {
   const {
     userText,
@@ -408,6 +427,10 @@ app.post('/api/ai-voice-chat', async (req, res) => {
     + voiceChatTopicBlock(topicSide)
     + voiceChatModeBlock(conversationMode, isAiLeadBootstrap)
     + FACT_CHECK_SUFFIX
+    // התשובה מוקראת בקול — עברית תקנית שקל להגות נכון
+    + ([1, 2, 3, 4, 5, 9, 10, 11, 12, 13, 14, 15, 16].includes(Number(characterId))
+      ? '\n\nהתשובה מוקראת בקול על ידי קריין, לכן כתוב עברית תקנית וטבעית לדיבור: כתיב מלא (למשל "שיהיה", "אומנם", "ביולוגיה"), בלי ראשי תיבות וקיצורים (כתוב "דוקטור", "על ידי", "ארצות הברית"), בלי סוגריים, בלי כוכביות, רשימות או סימנים מיוחדים, ומשפטים באורך בינוני שזורמים טוב בהקראה. שנים ומספרים כתוב בספרות רגילות.'
+      : '')
     // דמויות עם קול ElevenLabs v3 — סימוני רגש שהקול מבצע (צחוק, אנחה…), ומוסתרים מהטקסט שעל המסך
     + ([1, 11, 12, 13, 14, 15, 16].includes(Number(characterId)) ? '\n\nמדי פעם, רק כשזה באמת מתאים רגשית, שלב בתחילת משפט סימון רגש קצר באנגלית בסוגריים מרובעים, למשל [laughs], [chuckles], [sighs], [thoughtful], [excited], [whispers], [warmly]. לכל היותר סימון אחד בתשובה, ובלי לכתוב עליו או להסביר אותו.' : '');
 
@@ -434,7 +457,7 @@ app.post('/api/ai-voice-chat', async (req, res) => {
     // Claude כמוח (אם יש ANTHROPIC_API_KEY) — לכל דוברי הסימולטור; בתקלה ממשיכים ל־Groq
     if (claudeEnabled()) {
       try {
-        const content = await claudeComplete({ messages, max_tokens: isSimulator ? 1600 : 700 });
+        const content = await claudeComplete({ messages, max_tokens: isSimulator ? 2400 : 900 });
         if (content) {
           response = { choices: [{ message: { content } }] };
           console.log(`[ai-voice-chat] claude ${CLAUDE_MODEL} char=${characterId}`);
@@ -492,6 +515,12 @@ app.post('/api/ai-voice-chat', async (req, res) => {
       }
     } catch {
       reply = raw || reply;
+    }
+    /* אם ה־JSON נחתך/שבור — מחלצים רק את הטקסט של reply, כדי שלא יוקרא בקול {"reply":... */
+    reply = cleanVoiceReply(reply);
+    if (!sources.length) {
+      const sm = raw.match(/"sources"\s*:\s*\[([^\]]*)\]/);
+      if (sm) sources = [...sm[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1].trim()).filter(Boolean).slice(0, 5);
     }
 
     res.json({ reply, continuation, sources, factErrors });
@@ -585,6 +614,41 @@ const ELEVENLABS_VOICE_MAP = {
   16: 'nuVtpPA1A7SQPqVRggLF', // חייקי — אורית
 };
 
+/**
+ * הכנת טקסט עברי להקראה טבעית: פותח קיצורים, מסיר סימנים/סוגריים/אימוג'י
+ * ומנסח טווחי מספרים ואחוזים כמו שבן אדם אומר אותם.
+ */
+const HE_ABBREV = [
+  [/ד["״]ר/g, 'דוקטור'], [/פרופ['׳]/g, 'פרופסור'], [/וכו['׳]/g, 'וכולי'], [/וכד['׳]/g, 'וכדומה'],
+  [/ע["״]י/g, 'על ידי'], [/ע["״]פ/g, 'על פי'], [/בי["״]ס/g, 'בית ספר'], [/ארה["״]ב/g, 'ארצות הברית'],
+  [/לפנה["״]ס/g, 'לפני הספירה'], [/לסה["״]נ/g, 'לספירה'], [/יו["״]ר/g, 'יושב ראש'], [/ז["״]ל/g, 'זכרונו לברכה'],
+  [/ת["״]א/g, 'תל אביב'], [/ק["״]מ/g, 'קילומטר'], [/ס["״]מ/g, 'סנטימטר'], [/מ["״]מ/g, 'מילימטר'],
+  [/קמ["״]ש/g, 'קילומטר לשעה'], [/בע["״]מ/g, 'בערבון מוגבל'], [/עו["״]ד/g, 'עורך דין'], [/רו["״]ח/g, 'רואה חשבון'],
+  [/מס['׳]/g, 'מספר'], [/רח['׳]/g, 'רחוב'], [/גב['׳]/g, 'גברת'], [/(^|[\s\-־])ה['׳](?=\s|$|[.,!?])/g, '$1השם'],
+];
+function prepareHebrewForSpeech(input, lang) {
+  let t = String(input || '');
+  t = t.replace(/https?:\/\/\S+/g, '');
+  t = t.replace(/[*_#`>|~]+/g, ' ');
+  t = t.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '');
+  t = t.replace(/[\u2010\u2011\u2012\u2013\u2014\u2015]/g, '-');
+  if (String(lang || 'he').startsWith('he')) {
+    for (const [re, rep] of HE_ABBREV) t = t.replace(re, rep);
+    t = t.replace(/(\d+)\s*-\s*(\d+)/g, '$1 עד $2');
+    t = t.replace(/(\d+(?:\.\d+)?)\s*%/g, '$1 אחוז');
+    t = t.replace(/(\d+)\s*°/g, '$1 מעלות');
+    t = t.replace(/\s*&\s*/g, ' ו');
+    t = t.replace(/(\S)\/(\S)/g, '$1 או $2');
+  }
+  // סוגריים — הופכים להפסקה קצרה במקום שהקריין "יקפוץ"
+  t = t.replace(/\s*\(([^)]*)\)\s*/g, ', $1, ');
+  t = t.replace(/[\[\](){}](?![a-z]+\])/gi, m => (m === '[' || m === ']' ? m : ' '));
+  t = t.replace(/[“”„«»]/g, '');
+  t = t.replace(/\s+-\s+/g, ', ');
+  t = t.replace(/\s*,\s*,+/g, ',').replace(/\s{2,}/g, ' ').replace(/\s+([,.!?])/g, '$1').trim();
+  return t;
+}
+
 app.post('/api/elevenlabs-tts', async (req, res) => {
   const { text, characterId, lang, format } = req.body || {};
   if (!text || typeof text !== 'string') return res.status(400).json({ error: 'missing text' });
@@ -599,7 +663,7 @@ app.post('/api/elevenlabs-tts', async (req, res) => {
       method: 'POST',
       headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        text: text.slice(0, 1000),
+        text: prepareHebrewForSpeech(text, lang).slice(0, 1000),
         model_id: 'eleven_v3',
         // השפה לפי הדובר (אנגלית/ספרדית/עברית) — לא לכפות עברית על טקסט באנגלית
         language_code: ({ en: 'en', es: 'es' })[String(lang || '').slice(0, 2)] || 'he',
