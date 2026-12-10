@@ -44,6 +44,7 @@ import { getAIResponse } from './ai/claudeOpponent.js';
 import { claudeEnabled, claudeComplete, CLAUDE_MODEL } from './lib/claudeChat.js';
 import Groq from 'groq-sdk';
 import { chatCompletionWithFallback, groqErrorForClient, adaptParamsForModel } from './lib/groqChat.js';
+import { FAITH_SCIENCE_KB, findKbEntries } from './data/faithScienceKb.js';
 
 function groqForApiRoutes() {
   return new Groq({
@@ -807,11 +808,12 @@ app.get('/api/users/:username/stats', (req, res) => {
 app.post('/api/register', (req, res) => {
   const username = String(req.body?.username || '').trim();
   const password = String(req.body?.password || '');
-  const resetPassword = req.body?.resetPassword === true;
   if (username.length < 2 || username.length > 64) {
     return res.status(400).json({ error: 'invalid username' });
   }
-  const result = registerUser(username, password, { resetPassword });
+  // אבטחה: הלקוח לא יכול לאפס סיסמה של משתמש קיים — חשבון קיים נכנס רק עם הסיסמה הנכונה.
+  // (בעבר הלקוח שלח resetPassword:true מכל מכשיר חדש, וכך כל אחד יכול היה להשתלט על שם משתמש.)
+  const result = registerUser(username, password, { resetPassword: false });
   if (!result.ok) return res.status(409).json({ error: result.error });
   res.json({ ok: true, registered: getRegisteredStats().registered });
 });
@@ -979,6 +981,126 @@ app.post('/api/science-search', async (req, res) => {
     if (process.env.DEBUG_GROQ === '1' && detail) payload.detail = detail;
     res.status(503).json(payload);
   }
+});
+
+/**
+ * דת / מדע — תשובה מבוססת מאגר הידע (data/faithScienceKb.js).
+ * body: { query, side: 'religion' | 'science' }
+ * מוצאים את הנושא המתאים במאגר ומעבירים אותו ל־AI כבסיס עובדתי; אם אין נושא מתאים — עונים בזהירות מהידע הכללי.
+ */
+function kbSideText(entry, side) {
+  const s = side === 'science' ? entry.science : entry.religion;
+  return [
+    `נושא: ${entry.title}`,
+    `סיכום: ${s.short}`,
+    'נקודות:',
+    ...s.points.map((p, i) => `${i + 1}. ${p}`),
+    `מקורות: ${s.sources.join('; ')}`,
+  ].join('\n');
+}
+
+/** השלמה מהרשת: פתיחי ערכים מויקיפדיה העברית (חיפוש + תקציר), עם מגבלת זמן — כדי לא לעכב את התשובה */
+async function wikiHeContext(query, { limit = 2, timeoutMs = 4500 } = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const headers = { 'User-Agent': 'OhMyGod/1.0 (https://client-offir1.vercel.app)' };
+  try {
+    const sUrl = `https://he.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=${limit}&srsearch=${encodeURIComponent(query)}`;
+    const sj = await (await fetch(sUrl, { headers, signal: ctrl.signal })).json();
+    const titles = (sj?.query?.search || []).map(x => x.title).slice(0, limit);
+    if (!titles.length) return [];
+    const eUrl = `https://he.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&exchars=900&redirects=1&format=json&titles=${encodeURIComponent(titles.join('|'))}`;
+    const ej = await (await fetch(eUrl, { headers, signal: ctrl.signal })).json();
+    const pages = Object.values(ej?.query?.pages || {});
+    return titles
+      .map(t => pages.find(p => p.title === t) || pages.find(p => p.title?.replace(/_/g, ' ') === t))
+      .filter(p => p && p.extract && p.extract.trim().length > 40)
+      .map(p => ({
+        title: p.title,
+        url: `https://he.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, '_'))}`,
+        extract: p.extract.trim(),
+      }));
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+app.post('/api/faith-science', async (req, res) => {
+  const query = String(req.body?.query || '').trim().slice(0, 1500);
+  const side = req.body?.side === 'science' ? 'science' : 'religion';
+  if (!query) return res.status(400).json({ error: 'missing query' });
+
+  const entries = findKbEntries(query, 2);
+  const kbContext = entries.map(e => kbSideText(e, side)).join('\n\n---\n\n');
+  /* גישה ראשונית: מאגר הידע. גישה משלימה: ויקיפדיה העברית (לפי שם הנושא במאגר אם נמצא, אחרת לפי השאלה) */
+  const web = await wikiHeContext(entries[0]?.title || query);
+  const webContext = web.map(w => `ערך: ${w.title} (${w.url})\n${w.extract}`).join('\n\n');
+
+  const persona = side === 'religion'
+    ? 'אתה יהודי מאמין ודתי, בקיא בתנ"ך, בחז"ל ובפרשנים, שמאמין באלוהים ומאמין שהתורה והתנ"ך ניתנו על ידי אלוהים. אתה עונה מעיני מאמין ומתוך המקורות — לא מנקודת מבט מדעית.'
+    : 'אתה מדען שעונה על סמך ידע מחקרי מבוסס — ממצאים, מחקרים ונתונים אמפיריים — בטון ענייני ומכבד.';
+
+  const rules = [
+    'ענה בעברית, ללא markdown וללא כותרות.',
+    'פתח במשפט אחד קצר וממוקד שמסכם את התשובה, ואחריו פירוט של 3–6 משפטים.',
+    entries.length
+      ? 'המקור הראשי הוא "בסיס הידע" שלמטה — בסס עליו את התשובה. אל תמציא מקורות, שמות, מספרים או ציטוטים שאינם בו; אפשר לנסח מחדש ולהסביר.'
+      : 'אין לנושא הזה רשומה במאגר. ענה רק מידע שאתה בטוח בו; אל תמציא מקורות, ציטוטים או מספרים, ואם יש ספק — אמור זאת.',
+    'אם מצורף "מידע משלים מויקיפדיה" — הוא משני: השתמש בו רק להשלמת פרטים רלוונטיים, התעלם מערך שאינו קשור לשאלה, ואם יש סתירה — בסיס הידע קודם.',
+    'בסוף, בשורה נפרדת, כתוב "מקורות:" ואחריו 1–3 מקורות — מתוך בסיס הידע, ואם השתמשת בויקיפדיה — "ויקיפדיה: <שם הערך>".',
+  ].join('\n');
+
+  const messages = [
+    { role: 'system', content: `${persona}\n\n${rules}` },
+    {
+      role: 'user',
+      content: [
+        entries.length ? `בסיס הידע (מקור ראשי):\n${kbContext}` : '',
+        web.length ? `מידע משלים מויקיפדיה (מקור משני):\n${webContext}` : '',
+        `השאלה או הטענה בוויכוח בין דת למדע: "${query}"`,
+      ].filter(Boolean).join('\n\n'),
+    },
+  ];
+
+  try {
+    let explanation = '';
+    if (claudeEnabled()) {
+      try {
+        explanation = await claudeComplete({ messages, max_tokens: 900 });
+      } catch (e) {
+        console.warn('[faith-science] claude failed, falling back to groq:', e?.message);
+      }
+    }
+    if (!explanation) {
+      if (!process.env.GROQ_API_KEY) {
+        return res.status(503).json({ error: 'שירות ה־AI לא זמין כרגע', code: 'GROQ_API_KEY_MISSING' });
+      }
+      const response = await chatCompletionWithFallback(
+        groqForApiRoutes(),
+        { max_tokens: 700, temperature: 0.3, messages },
+        'faith-science',
+      );
+      explanation = String(response.choices?.[0]?.message?.content || '').trim();
+    }
+    res.json({
+      explanation,
+      side,
+      topics: entries.map(e => ({ id: e.id, title: e.title })),
+      fromKb: entries.length > 0,
+      web: web.map(w => ({ title: w.title, url: w.url })),
+    });
+  } catch (e) {
+    console.error('[faith-science] error:', e?.status, e?.message);
+    const { error, code } = groqErrorForClient(e);
+    res.status(503).json({ error, code });
+  }
+});
+
+/** רשימת נושאי המאגר (לתצוגה בעמוד דת/מדע) */
+app.get('/api/faith-science/topics', (_req, res) => {
+  res.json({ topics: FAITH_SCIENCE_KB.map(e => ({ id: e.id, title: e.title, religion: e.religion.short, science: e.science.short })) });
 });
 
 /** תשובת AI במאגר ידע — שאלה חופשית; התשובה מוצגת בלוח מתחת לטאבים */
