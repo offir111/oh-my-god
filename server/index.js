@@ -1035,7 +1035,8 @@ app.post('/api/faith-science', async (req, res) => {
   const entries = findKbEntries(query, 2);
   const kbContext = entries.map(e => kbSideText(e, side)).join('\n\n---\n\n');
   /* גישה ראשונית: מאגר הידע. גישה משלימה: ויקיפדיה העברית (לפי שם הנושא במאגר אם נמצא, אחרת לפי השאלה) */
-  const web = await wikiHeContext(entries[0]?.title || query);
+  /* כשיש נושא במאגר — ערך ויקיפדיה אחד (הרלוונטי ביותר); בלי נושא — עד שניים */
+  const web = await wikiHeContext(entries[0]?.title || query, { limit: entries.length ? 1 : 2 });
   const webContext = web.map(w => `ערך: ${w.title} (${w.url})\n${w.extract}`).join('\n\n');
 
   const persona = side === 'religion'
