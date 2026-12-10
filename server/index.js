@@ -44,6 +44,9 @@ import { getAIResponse } from './ai/claudeOpponent.js';
 import { claudeEnabled, claudeComplete, CLAUDE_MODEL } from './lib/claudeChat.js';
 import Groq from 'groq-sdk';
 import { chatCompletionWithFallback, groqErrorForClient, adaptParamsForModel } from './lib/groqChat.js';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { FAITH_SCIENCE_KB, findKbEntries } from './data/faithScienceKb.js';
 import { injectKbContext } from './lib/kbContext.js';
 
@@ -1028,10 +1031,81 @@ async function wikiHeContext(query, { limit = 2, timeoutMs = 4500 } = {}) {
   }
 }
 
+/** קטגוריות לנושאי המאגר — לרשימה המאוחדת בעמוד דת / מדע */
+const KB_CATEGORY_OF = {
+  'god-existence': 'אלוהים ואמונה', watchmaker: 'אלוהים ואמונה', cosmological: 'אלוהים ואמונה', 'fine-tuning': 'אלוהים ואמונה',
+  'burden-of-proof': 'אלוהים ואמונה', pascal: 'אלוהים ואמונה', 'many-religions': 'אלוהים ואמונה', 'origin-of-religion': 'אלוהים ואמונה',
+  'science-vs-religion': 'אלוהים ואמונה', 'faith-happiness': 'אלוהים ואמונה',
+  'big-bang': 'מדע וטבע', 'age-of-world': 'מדע וטבע', evolution: 'מדע וטבע', 'human-origin': 'מדע וטבע', abiogenesis: 'מדע וטבע',
+  multiverse: 'מדע וטבע', 'consciousness-soul': 'מדע וטבע', 'near-death': 'מדע וטבע', 'supernatural-spirits': 'מדע וטבע', 'kashrut-health': 'מדע וטבע',
+  'torah-origin': 'מקרא והיסטוריה', sinai: 'מקרא והיסטוריה', exodus: 'מקרא והיסטוריה', flood: 'מקרא והיסטוריה',
+  'biblical-archaeology': 'מקרא והיסטוריה', prophecies: 'מקרא והיסטוריה', 'bible-codes': 'מקרא והיסטוריה', 'chosen-people': 'מקרא והיסטוריה',
+  'oral-tradition': 'חז״ל, הלכה ומסורת', 'talmud-science': 'חז״ל, הלכה ומסורת', 'shabbat-mitzvot': 'חז״ל, הלכה ומסורת', 'torah-morality': 'חז״ל, הלכה ומסורת',
+  'problem-of-evil': 'מוסר, נפש ועולם הבא', 'free-will': 'מוסר, נפש ועולם הבא', 'morality-without-god': 'מוסר, נפש ועולם הבא',
+  afterlife: 'מוסר, נפש ועולם הבא', resurrection: 'מוסר, נפש ועולם הבא', prayer: 'מוסר, נפש ועולם הבא', 'divine-providence': 'מוסר, נפש ועולם הבא', miracles: 'מוסר, נפש ועולם הבא',
+  'jewish-survival': 'עם ישראל', 'return-to-zion': 'עם ישראל',
+};
+
+/** גרעין המומחים (data/kbExperts.json) — לתגיות «מי אמר» בתשובות */
+let KB_EXPERTS = [];
+try {
+  KB_EXPERTS = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'data', 'kbExperts.json'), 'utf8')).experts || [];
+} catch { KB_EXPERTS = []; }
+function expertCoreName(name) {
+  return String(name)
+    .replace(/\(.*?\)/g, '')
+    .replace(/[—–-].*$/, '')
+    .replace(/^(?:הרב|הרבנית|פרופ[׳']|פרופסור|ד״ר|ד"ר|דוקטור)\s+/g, '')
+    .replace(/^(?:ד״ר|ד"ר)\s+/, '')
+    .trim();
+}
+/** דוברים מגרעין המומחים שמופיעים גם בנקודות המאגר שנבחרו וגם בתשובה עצמה */
+function kbSpeakersOf(entries, side, explanation) {
+  const text = entries.map(e => (side === 'science' ? e.science : e.religion).points.join(' ')).join(' ');
+  const out = [];
+  for (const ex of KB_EXPERTS) {
+    const core = expertCoreName(ex.name);
+    if (core.length < 3) continue;
+    if (text.includes(core) && String(explanation).includes(core)) {
+      out.push({ name: ex.name.replace(/\s*\(.*?\)\s*/g, ' ').trim(), side: ex.side, group: ex.group || '' });
+    }
+  }
+  return out.slice(0, 4);
+}
+
+/** מקורות המאגר (לצד הנבחר) עם קישור לחיץ כשיש כתובת */
+function kbSourceLinks(entries, side) {
+  const out = [];
+  for (const e of entries) {
+    const s = side === 'science' ? e.science : e.religion;
+    for (const src of s.sources) {
+      const m = String(src).match(/((?:https?:\/\/)?(?:www\.)?[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s);,]*)?)/i);
+      let url = null;
+      if (m && /[a-z0-9-]+\.[a-z]{2,}/i.test(m[1]) && !/^\d/.test(m[1])) url = m[1].startsWith('http') ? m[1] : `https://${m[1]}`;
+      const label = String(src).replace(/\s*\((?:https?:\/\/)?(?:www\.)?[a-z0-9.-]+\.[a-z]{2,}[^)]*\)/i, '').trim();
+      if (!out.some(x => x.label === label)) out.push({ label, url });
+    }
+  }
+  return out.slice(0, 8);
+}
+
+/** מטמון תשובות — אותה שאלה מקבלת אותה תשובה (עקביות, מהירות, עלות). מתאפס כשהמאגר משתנה. */
+const FAITH_CACHE = new Map();
+const FAITH_CACHE_MAX = 600;
+const FAITH_CACHE_TTL = 1000 * 60 * 60 * 24 * 14;
+const KB_VERSION = FAITH_SCIENCE_KB.reduce((n, e) => n + e.religion.points.length + e.science.points.length, 0);
+function faithCacheKey(side, q) {
+  return `${KB_VERSION}|${side}|${String(q).replace(/[?!.,״"'׳\s]+/g, ' ').trim().toLowerCase()}`;
+}
+
 app.post('/api/faith-science', async (req, res) => {
   const query = String(req.body?.query || '').trim().slice(0, 1500);
   const side = req.body?.side === 'science' ? 'science' : 'religion';
   if (!query) return res.status(400).json({ error: 'missing query' });
+
+  const cacheKey = faithCacheKey(side, query);
+  const cached = FAITH_CACHE.get(cacheKey);
+  if (cached && Date.now() - cached.at < FAITH_CACHE_TTL) return res.json({ ...cached.payload, cached: true });
 
   const entries = findKbEntries(query, 2);
   const kbContext = entries.map(e => kbSideText(e, side)).join('\n\n---\n\n');
@@ -1051,6 +1125,7 @@ app.post('/api/faith-science', async (req, res) => {
       ? 'המקור הראשי הוא "בסיס הידע" שלמטה — בסס עליו את התשובה. אל תמציא מקורות, שמות, מספרים או ציטוטים שאינם בו; אפשר לנסח מחדש ולהסביר.'
       : 'אין לנושא הזה רשומה במאגר. ענה רק מידע שאתה בטוח בו; אל תמציא מקורות, ציטוטים או מספרים, ואם יש ספק — אמור זאת.',
     'אם מצורף "מידע משלים מויקיפדיה" — הוא משני: השתמש בו רק להשלמת פרטים רלוונטיים, התעלם מערך שאינו קשור לשאלה, ואם יש סתירה — בסיס הידע קודם.',
+    'ייחוס בשם — כלל קשיח: לאדם בשמו (רב, מדען, מנחה, ערוץ) מותר לייחס רק טענה שמופיעה בבסיס הידע בשמו, בניסוח נאמן ובלי להרחיב. אל תוסיף בשמו מסקנות, הסברים או ציטוטים שאינם שם. הסבר או מסקנה משלך — נסח בלי שם של אדם.',
     'אם בבסיס הידע יש טיעון ממקור ישראלי (רב, מרצה, ערוץ, דיבייט או אתר ישראלי) — שלב אותו בתשובה ובשמו, למשל "כפי שטען הרב מיכאל אברהם בדיבייט ראש בראש". מקורות ישראליים קודמים לכלליים.',
     'בסוף, בשורה נפרדת, כתוב "מקורות:" ואחריו 1–3 מקורות — מתוך בסיס הידע, ואם השתמשת בויקיפדיה — "ויקיפדיה: <שם הערך>".',
   ].join('\n');
@@ -1087,13 +1162,21 @@ app.post('/api/faith-science', async (req, res) => {
       );
       explanation = String(response.choices?.[0]?.message?.content || '').trim();
     }
-    res.json({
+    const speakers = kbSpeakersOf(entries, side, explanation);
+    const payload = {
       explanation,
       side,
       topics: entries.map(e => ({ id: e.id, title: e.title })),
       fromKb: entries.length > 0,
       web: web.map(w => ({ title: w.title, url: w.url })),
-    });
+      speakers,
+      sources: kbSourceLinks(entries, side),
+    };
+    if (explanation) {
+      if (FAITH_CACHE.size >= FAITH_CACHE_MAX) FAITH_CACHE.delete(FAITH_CACHE.keys().next().value);
+      FAITH_CACHE.set(cacheKey, { at: Date.now(), payload });
+    }
+    res.json(payload);
   } catch (e) {
     console.error('[faith-science] error:', e?.status, e?.message);
     const { error, code } = groqErrorForClient(e);
@@ -1103,7 +1186,48 @@ app.post('/api/faith-science', async (req, res) => {
 
 /** רשימת נושאי המאגר (לתצוגה בעמוד דת/מדע) */
 app.get('/api/faith-science/topics', (_req, res) => {
-  res.json({ topics: FAITH_SCIENCE_KB.map(e => ({ id: e.id, title: e.title, religion: e.religion.short, science: e.science.short })) });
+  res.json({
+    topics: FAITH_SCIENCE_KB.map(e => ({
+      id: e.id,
+      title: e.title,
+      category: KB_CATEGORY_OF[e.id] || 'נושאים נוספים',
+      count: e.religion.points.length + e.science.points.length,
+      religion: e.religion.short,
+      science: e.science.short,
+    })),
+  });
+});
+
+/** משוב על תשובות דת / מדע — 👍/👎 ודיווח על אי־דיוק. נשמר בקובץ בשרת; המשימה היומית קוראת ומתקנת לפיו */
+const FAITH_FEEDBACK_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data', 'faithFeedback.json');
+let faithFeedback = [];
+try { faithFeedback = JSON.parse(fs.readFileSync(FAITH_FEEDBACK_PATH, 'utf8')); if (!Array.isArray(faithFeedback)) faithFeedback = []; } catch { faithFeedback = []; }
+app.post('/api/faith-science/feedback', (req, res) => {
+  const vote = ['up', 'down', 'report'].includes(req.body?.vote) ? req.body.vote : null;
+  const query = String(req.body?.query || '').trim().slice(0, 400);
+  const side = req.body?.side === 'science' ? 'science' : 'religion';
+  if (!vote || !query) return res.status(400).json({ error: 'missing vote or query' });
+  const item = {
+    id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    at: new Date().toISOString(),
+    vote,
+    side,
+    query,
+    note: String(req.body?.note || '').trim().slice(0, 800),
+    answer: String(req.body?.answer || '').slice(0, 1500),
+  };
+  faithFeedback.push(item);
+  if (faithFeedback.length > 3000) faithFeedback = faithFeedback.slice(-3000);
+  if (vote === 'report' || vote === 'down') {
+    for (const k of [...FAITH_CACHE.keys()]) if (k.endsWith(`|${side}|${faithCacheKey(side, query).split('|').slice(2).join('|')}`)) FAITH_CACHE.delete(k);
+  }
+  try { fs.writeFileSync(FAITH_FEEDBACK_PATH, JSON.stringify(faithFeedback, null, 1), 'utf8'); } catch (e) { console.warn('[faith-feedback] write failed:', e?.message); }
+  res.json({ ok: true });
+});
+app.get('/api/faith-science/feedback', (req, res) => {
+  const since = String(req.query?.since || '');
+  const list = since ? faithFeedback.filter(f => f.at > since) : faithFeedback.slice(-300);
+  res.json({ feedback: list });
 });
 
 /** תשובת AI במאגר ידע — שאלה חופשית; התשובה מוצגת בלוח מתחת לטאבים */
