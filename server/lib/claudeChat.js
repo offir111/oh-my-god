@@ -3,6 +3,8 @@
  * בלי מפתח (או בתקלה) — הקוד ממשיך לעבוד עם Groq כמו קודם.
  * עובד ישירות מול ה־API (fetch) — בלי תלות חדשה.
  */
+import { injectKbContext } from './kbContext.js';
+
 const API = 'https://api.anthropic.com/v1/messages';
 export const CLAUDE_MODEL = process.env.CLAUDE_MODEL || 'claude-sonnet-5-5';
 export const claudeEnabled = () => !!process.env.ANTHROPIC_API_KEY;
@@ -33,8 +35,8 @@ function headers() {
   };
 }
 
-export async function claudeComplete({ messages, max_tokens = 600 }) {
-  const { system, messages: msgs } = normalize(messages);
+export async function claudeComplete({ messages, max_tokens = 600, skipKb = false }) {
+  const { system, messages: msgs } = normalize(skipKb ? messages : injectKbContext(messages));
   const r = await fetch(API, {
     method: 'POST',
     headers: headers(),
@@ -51,8 +53,8 @@ export async function claudeComplete({ messages, max_tokens = 600 }) {
 }
 
 /** הזרמה: מחזיר את הטקסט בחלקים (async generator) */
-export async function* claudeStream({ messages, max_tokens = 600 }) {
-  const { system, messages: msgs } = normalize(messages);
+export async function* claudeStream({ messages, max_tokens = 600, skipKb = false }) {
+  const { system, messages: msgs } = normalize(skipKb ? messages : injectKbContext(messages));
   const r = await fetch(API, {
     method: 'POST',
     headers: headers(),

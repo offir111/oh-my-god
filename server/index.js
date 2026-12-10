@@ -45,6 +45,7 @@ import { claudeEnabled, claudeComplete, CLAUDE_MODEL } from './lib/claudeChat.js
 import Groq from 'groq-sdk';
 import { chatCompletionWithFallback, groqErrorForClient, adaptParamsForModel } from './lib/groqChat.js';
 import { FAITH_SCIENCE_KB, findKbEntries } from './data/faithScienceKb.js';
+import { injectKbContext } from './lib/kbContext.js';
 
 function groqForApiRoutes() {
   return new Groq({
@@ -488,7 +489,7 @@ app.post('/api/ai-voice-chat', async (req, res) => {
     } else {
       const voiceGroq = new Groq({ apiKey: process.env.GROQ_API_KEY, timeout: 45_000, maxRetries: 1 });
       response = await voiceGroq.chat.completions.create({
-        ...adaptParamsForModel({ messages, max_tokens: 900, temperature: 0.7 }, 'openai/gpt-oss-20b'),
+        ...adaptParamsForModel({ messages: injectKbContext(messages), max_tokens: 900, temperature: 0.7 }, 'openai/gpt-oss-20b'),
         model: 'openai/gpt-oss-20b',
       });
     }
@@ -1070,7 +1071,7 @@ app.post('/api/faith-science', async (req, res) => {
     let explanation = '';
     if (claudeEnabled()) {
       try {
-        explanation = await claudeComplete({ messages, max_tokens: 900 });
+        explanation = await claudeComplete({ messages, max_tokens: 900, skipKb: true });
       } catch (e) {
         console.warn('[faith-science] claude failed, falling back to groq:', e?.message);
       }
@@ -1081,7 +1082,7 @@ app.post('/api/faith-science', async (req, res) => {
       }
       const response = await chatCompletionWithFallback(
         groqForApiRoutes(),
-        { max_tokens: 700, temperature: 0.3, messages },
+        { max_tokens: 700, temperature: 0.3, messages, skipKb: true },
         'faith-science',
       );
       explanation = String(response.choices?.[0]?.message?.content || '').trim();

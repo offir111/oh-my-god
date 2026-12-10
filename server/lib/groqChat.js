@@ -1,6 +1,7 @@
 /**
  * Groq chat helpers: model fallback + Hebrew user-facing error messages.
  */
+import { withKb } from './kbContext.js';
 
 // Groq כיבו את מודלי Llama ב-16.8.2026 — מחליפים אוטומטית גם אם משתנה סביבה ישן עדיין מוגדר ב-Railway
 const RETIRED_MODELS = {
@@ -68,7 +69,9 @@ export function shouldTryFallback(err) {
  * @param {import('groq-sdk').default} groq
  * @param {Omit<import('groq-sdk').Groq.Chat.ChatCompletionCreateParams, 'model'>} params
  */
-export async function chatCompletionWithFallback(groq, params, logTag = 'groq') {
+export async function chatCompletionWithFallback(groq, rawParams, logTag = 'groq') {
+  /* מאגר «מקורות» קודם לכל — מצורף להודעות לפני השליחה ל־AI */
+  const params = withKb(rawParams);
   const models = modelCandidates();
   let lastErr;
   for (let i = 0; i < models.length; i++) {
@@ -91,7 +94,8 @@ export async function chatCompletionWithFallback(groq, params, logTag = 'groq') 
  * @param {import('groq-sdk').default} groq
  * @param {Omit<import('groq-sdk').Groq.Chat.ChatCompletionCreateParamsStreaming, 'model'>} params
  */
-export async function streamCompletionWithFallback(groq, params, logTag = 'groq') {
+export async function streamCompletionWithFallback(groq, rawParams, logTag = 'groq') {
+  const params = withKb(rawParams);
   const models = modelCandidates();
   let lastErr;
   for (let i = 0; i < models.length; i++) {

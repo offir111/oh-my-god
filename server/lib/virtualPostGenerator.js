@@ -31,6 +31,7 @@ export async function generateVirtualPost(virtualUser) {
   const bodyRes = await chatCompletionWithFallback(
     getClient(),
     {
+      skipKb: true,
       max_tokens: 100,
       messages: [
         { role: 'system', content: virtualUser.systemPrompt },
@@ -49,6 +50,7 @@ export async function generateVirtualPost(virtualUser) {
   const titleRes = await chatCompletionWithFallback(
     getClient(),
     {
+      skipKb: true,
       max_tokens: 20,
       messages: [
         {
