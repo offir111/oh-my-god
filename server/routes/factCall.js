@@ -101,7 +101,7 @@ async function factCheck(llm, s, utt) {
 התמלול אוטומטי (טלפון או מיקרופון שמאזין לרמקול) ועלול להכיל שיבושי מילים — אל תחשיב שיבוש תמלול כטעות. ייתכן שזיהוי הדובר שגוי — התייחס לתוכן בלבד.
 בדוק את שני הצדדים באותה מידת קפדנות.
 ${kbText ? `\nמאגר המקורות (עדיף עליו):\n${kbText}\n` : ''}
-החזר JSON בלבד: {"factErrors":[{"error":"מה נאמר שגוי","correction":"הנתון הנכון במשפט ברור"}],"note":"הערה קצרה אופציונלית לשיפור הדיון (למשל: טענה בלי מקור, כשל לוגי בולט) או \\"\\""}
+החזר JSON בלבד: {"factErrors":[{"quote":"המילים השגויות עצמן, מועתקות מדויק מתוך המשפט (1–6 מילים)","correction":"התיקון בלבד — 1 עד 5 מילים","explain":"הסבר מפורט: מה נכון, למה, ומקור אם ידוע (2–4 משפטים)"}],"note":"הערה קצרה אופציונלית לשיפור הדיון (למשל: טענה בלי מקור, כשל לוגי בולט) או \\"\\""}
 אם אין טעויות: {"factErrors":[],"note":""}`;
   const user = `הקשר השיחה האחרון:\n${recent}\n\nהמשפט לבדיקה — של ${who}:\n«${utt.text}»`;
   try {
@@ -110,8 +110,13 @@ ${kbText ? `\nמאגר המקורות (עדיף עליו):\n${kbText}\n` : ''}
     if (!m) return { factErrors: [], note: '' };
     const parsed = JSON.parse(m[0]);
     const factErrors = (Array.isArray(parsed.factErrors) ? parsed.factErrors : [])
-      .map(e => ({ error: String(e?.error || '').trim(), correction: String(e?.correction || '').trim() }))
-      .filter(e => e.error)
+      .map(e => {
+        const quote = String(e?.quote || '').trim().slice(0, 120);
+        const explain = String(e?.explain || '').trim().slice(0, 900);
+        const error = String(e?.error || quote).trim();
+        return { quote, error, correction: String(e?.correction || '').trim().slice(0, 120), explain };
+      })
+      .filter(e => e.error || e.quote)
       .slice(0, 3);
     return { factErrors, note: String(parsed.note || '').trim().slice(0, 240) };
   } catch (e) {

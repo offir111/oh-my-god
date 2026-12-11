@@ -339,13 +339,15 @@ const FACT_CHECK_SUFFIX = `
 
 זהה טעויות עובדתיות בדברי המשתמש.
 החזר תמיד JSON תקני בלבד — ללא שום טקסט לפני או אחרי:
-{"reply":"תשובה קצרה וממוקדת","continuation":"הרחבה מפורטת","sources":["מקור 1","מקור 2","מקור 3"],"factErrors":[{"error":"הטעות העובדתית שהמשתמש אמר","correction":"הנתון הנכון והתיקון המדויק"}]}
+{"reply":"תשובה קצרה וממוקדת","continuation":"הרחבה מפורטת","sources":["מקור 1","מקור 2","מקור 3"],"factErrors":[{"quote":"המילים השגויות עצמן, מועתקות מדויק מדברי המשתמש (1–6 מילים)","correction":"התיקון בלבד — 1 עד 5 מילים","explain":"הסבר מפורט: מה נכון ולמה"}]}
 כללים:
 - reply: תשובה קצרה, עניינית וממוקדת — 1 עד 3 משפטים (עד כ־50 מילים) שעונים בדיוק על השאלה, בלי הקדמות, בלי רקע מיותר ובלי תוספות.
 - continuation: ההרחבה המפורטת למי שירצה לשמוע עוד (המשתמש לוחץ «המשך») — רקע, הסבר מעמיק, דוגמאות, חשיבות והשלכות. לא לחזור על מה שכבר נאמר ב-reply. בשיחת חולין קצרה שאין מה להרחיב בה: "".
 - sources: 2–5 מקורות אמינים וקצרים כשאפשר. אם אין מקור אמין ידוע: [].
-- factErrors: רק טעויות בדברי המשתמש. כל פריט חייב לכלול error וגם correction. אם אין טעויות: [].
-- correction: כתוב את הנתון הנכון במשפט ברור, לדוגמה: "אנואר סאדאת היה נשיא מצרים, ונהרג בהתנקשות בשנת 1981."
+- factErrors: רק טעויות בדברי המשתמש. כל פריט חייב לכלול quote, correction ו-explain. אם אין טעויות: [].
+- quote: העתק מדויק של המילים השגויות מתוך דברי המשתמש (לא ניסוח מחדש), כדי שאפשר יהיה לסמן אותן בטקסט.
+- correction: התיקון בלבד, במילים ספורות — לדוגמה: "3760 לפנה״ס" או "נרצח ב־1981".
+- explain: ההסבר המלא, לדוגמה: "אנואר סאדאת היה נשיא מצרים, ונרצח בהתנקשות בשנת 1981."
 - אל תמציא מקורות. אל תוסיף טקסט מחוץ ל-JSON.`;
 
 function voiceChatTopicBlock(topicSide) {
@@ -530,9 +532,11 @@ app.post('/api/ai-voice-chat', async (req, res) => {
                 return text ? { error: text, correction: '' } : null;
               }
               if (e && typeof e === 'object') {
-                const error = String(e.error || e.text || e.mistake || '').trim();
+                const quote = String(e.quote || '').trim().slice(0, 120);
+                const explain = String(e.explain || '').trim().slice(0, 900);
+                const error = String(e.error || e.text || e.mistake || quote).trim();
                 const correction = String(e.correction || e.correct || e.fix || '').trim();
-                return error ? { error, correction } : null;
+                return (error || quote) ? { error, correction, quote, explain } : null;
               }
               return null;
             })
