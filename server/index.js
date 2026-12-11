@@ -38,6 +38,7 @@ import debatesRouter from './routes/debates.js';
 import leaderboardRouter from './routes/leaderboard.js';
 import adminRouter from './routes/admin.js';
 import virtualFeedRouter from './routes/virtualFeed.js';
+import { createFactCallRouter } from './routes/factCall.js';
 import { startFeedScheduler } from './lib/feedScheduler.js';
 import { VIRTUAL_USERS } from './data/virtualUsers.js';
 import { getAIResponse } from './ai/claudeOpponent.js';
@@ -77,6 +78,18 @@ app.use('/api/debates', debatesRouter);
 app.use('/api/leaderboard', leaderboardRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/virtual-feed', virtualFeedRouter);
+// בדיקת עובדות בזמן אמת בשיחה טלפונית אמיתית (Twilio) — מאמין ↔ אתאיסט
+app.use('/api/fact-call', createFactCallRouter({
+  io,
+  llm: async (messages, maxTokens) => {
+    if (claudeEnabled()) {
+      try { const t = await claudeComplete({ messages, max_tokens: maxTokens, skipKb: true }); if (t) return t; }
+      catch (e) { console.error('[fact-call] claude error — falling back to Groq:', e.message); }
+    }
+    const r = await chatCompletionWithFallback(groqForApiRoutes(), { max_tokens: maxTokens, messages, skipKb: true }, 'fact-call');
+    return r.choices?.[0]?.message?.content || '';
+  },
+}));
 // /api/virtual-users/:username and /api/virtual-users are served from the same router
 app.use('/api', virtualFeedRouter);
 
