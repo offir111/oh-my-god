@@ -1215,6 +1215,18 @@ app.get('/api/faith-science/topics', (_req, res) => {
   });
 });
 
+/** כל הטיעונים והמקורות של נושא אחד — לחלונית שנפתחת בלחיצה על המונה ליד כותרת הנושא */
+app.get('/api/faith-science/topic/:id', (req, res) => {
+  const e = FAITH_SCIENCE_KB.find(x => x.id === req.params.id);
+  if (!e) return res.status(404).json({ error: 'not found' });
+  res.json({
+    id: e.id,
+    title: e.title,
+    religion: { points: e.religion.points, sources: e.religion.sources || [] },
+    science: { points: e.science.points, sources: e.science.sources || [] },
+  });
+});
+
 /** משוב על תשובות דת / מדע — 👍/👎 ודיווח על אי־דיוק. נשמר בקובץ בשרת; המשימה היומית קוראת ומתקנת לפיו */
 const FAITH_FEEDBACK_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data', 'faithFeedback.json');
 let faithFeedback = [];
