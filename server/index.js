@@ -1037,7 +1037,7 @@ const KB_CATEGORY_OF = {
   'burden-of-proof': 'אלוהים ואמונה', pascal: 'אלוהים ואמונה', 'many-religions': 'אלוהים ואמונה', 'origin-of-religion': 'אלוהים ואמונה',
   'science-vs-religion': 'אלוהים ואמונה', 'faith-happiness': 'אלוהים ואמונה',
   'big-bang': 'מדע וטבע', 'age-of-world': 'מדע וטבע', evolution: 'מדע וטבע', 'human-origin': 'מדע וטבע', abiogenesis: 'מדע וטבע',
-  multiverse: 'מדע וטבע', 'consciousness-soul': 'מדע וטבע', 'near-death': 'מדע וטבע', 'supernatural-spirits': 'מדע וטבע', 'kashrut-health': 'מדע וטבע',
+  multiverse: 'מדע וטבע', 'consciousness-soul': 'מדע וטבע', 'near-death': 'מדע וטבע', 'supernatural-spirits': 'מדע וטבע', 'alien-life': 'מדע וטבע', 'kashrut-health': 'מדע וטבע',
   'torah-origin': 'מקרא והיסטוריה', sinai: 'מקרא והיסטוריה', exodus: 'מקרא והיסטוריה', flood: 'מקרא והיסטוריה',
   'biblical-archaeology': 'מקרא והיסטוריה', prophecies: 'מקרא והיסטוריה', 'bible-codes': 'מקרא והיסטוריה', 'chosen-people': 'מקרא והיסטוריה',
   'oral-tradition': 'חז״ל, הלכה ומסורת', 'talmud-science': 'חז״ל, הלכה ומסורת', 'shabbat-mitzvot': 'חז״ל, הלכה ומסורת', 'torah-morality': 'חז״ל, הלכה ומסורת',
