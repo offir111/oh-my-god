@@ -264,6 +264,33 @@ export function createFactCallRouter({ io, llm }) {
     res.json(out);
   });
 
+  // צ'אט פרטי בזמן שיחה (כתיבה בלבד — הדובר מולי לא שומע ולא רואה): שאלות עובדתיות מהירות
+  router.post('/ask', express.json({ limit: '64kb' }), async (req, res) => {
+    const question = String(req.body?.question || '').trim().slice(0, 2000);
+    if (!question) return res.status(400).json({ error: 'חסרה שאלה' });
+    const history = (Array.isArray(req.body?.history) ? req.body.history : []).slice(-10)
+      .map(m => ({ role: m?.role === 'assistant' ? 'assistant' : 'user', content: String(m?.text || '').slice(0, 1500) }))
+      .filter(m => m.content);
+    const recent = (Array.isArray(req.body?.recent) ? req.body.recent : []).slice(-10)
+      .map(r => `${String(r?.speaker || '').slice(0, 30)}: ${String(r?.text || '').slice(0, 500)}`).join('\n');
+    const kb = findKbEntries(question, 2) || [];
+    const kbText = kb.map(e => {
+      const pts = [...(e.religion?.points || []).slice(0, 4), ...(e.science?.points || []).slice(0, 4)];
+      return `נושא: ${e.title}\n- ${pts.join('\n- ')}`;
+    }).join('\n\n');
+    const system = `אתה עוזר אישי ושקט של המשתמש בזמן שיחה טלפונית/ויכוח חי (מאמין ↔ אתאיסט). המשתמש כותב לך שאלות בזמן אמת כדי לדייק טענות — הצד השני לא רואה את הצ'אט.
+השב בעברית, קצר ותכליתי: התשובה הישירה במשפט הראשון (שם, תאריך, מספר, מקור), ואחריה לכל היותר 2–3 משפטים של הקשר או נקודה שאפשר להשתמש בה בוויכוח. בלי markdown (#, **). אם אינך בטוח — אמור זאת במפורש.
+${kbText ? `\nמאגר המקורות (עדיף עליו כשרלוונטי):\n${kbText}\n` : ''}${recent ? `\nמה נאמר לאחרונה בשיחה (תמלול אוטומטי, ייתכנו שיבושים):\n${recent}\n` : ''}`;
+    try {
+      const answer = String(await llm([{ role: 'system', content: system }, ...history, { role: 'user', content: question }], 700) || '').trim();
+      if (!answer) return res.status(502).json({ error: 'לא התקבלה תשובה' });
+      res.json({ answer });
+    } catch (e) {
+      console.error('[fact-call] ask error', e.message);
+      res.status(503).json({ error: 'שירות ה־AI לא זמין כרגע' });
+    }
+  });
+
   router.get('/:id', (req, res) => {
     const s = SESSIONS.get(req.params.id);
     if (!s) return res.status(404).json({ error: 'not found' });
