@@ -39,6 +39,7 @@ import leaderboardRouter from './routes/leaderboard.js';
 import adminRouter from './routes/admin.js';
 import virtualFeedRouter from './routes/virtualFeed.js';
 import { createFactCallRouter } from './routes/factCall.js';
+import { versesContext, versesPromptBlock, kabbalahContext } from './lib/sefariaVerses.js';
 import { startFeedScheduler } from './lib/feedScheduler.js';
 import { VIRTUAL_USERS } from './data/virtualUsers.js';
 import { getAIResponse } from './ai/claudeOpponent.js';
@@ -1062,6 +1063,12 @@ const KB_CATEGORY_OF = {
   'problem-of-evil': 'מוסר, נפש ועולם הבא', 'free-will': 'מוסר, נפש ועולם הבא', 'morality-without-god': 'מוסר, נפש ועולם הבא',
   afterlife: 'מוסר, נפש ועולם הבא', resurrection: 'מוסר, נפש ועולם הבא', prayer: 'מוסר, נפש ועולם הבא', 'divine-providence': 'מוסר, נפש ועולם הבא', miracles: 'מוסר, נפש ועולם הבא',
   'jewish-survival': 'עם ישראל', 'return-to-zion': 'עם ישראל',
+  ontological: 'אלוהים ואמונה', 'divine-hiddenness': 'אלוהים ואמונה', 'something-from-nothing': 'אלוהים ואמונה', 'religious-experience': 'אלוהים ואמונה',
+  'bible-contradictions': 'מקרא והיסטוריה', 'patriarch-ages': 'מקרא והיסטוריה',
+  'zohar-kabbalah': 'חז״ל, הלכה ומסורת', messiah: 'חז״ל, הלכה ומסורת', 'women-judaism': 'חז״ל, הלכה ומסורת', 'gentiles-halacha': 'חז״ל, הלכה ומסורת',
+  'homosexuality-torah': 'חז״ל, הלכה ומסורת', 'brit-mila': 'חז״ל, הלכה ומסורת',
+  euthyphro: 'מוסר, נפש ועולם הבא', 'holocaust-god': 'מוסר, נפש ועולם הבא', segulot: 'מוסר, נפש ועולם הבא',
+  'teshuva-yetzia': 'עם ישראל',
 };
 
 /** גרעין המומחים (data/kbExperts.json) — לתגיות «מי אמר» בתשובות */
@@ -1171,7 +1178,12 @@ app.post('/api/faith-science', async (req, res) => {
   const kbContext = entries.map(e => kbSideText(e, side, { newestFirst: true })).join('\n\n---\n\n');
   /* גישה ראשונית: מאגר הידע. גישה משלימה: ויקיפדיה העברית (לפי שם הנושא במאגר אם נמצא, אחרת לפי השאלה) */
   /* כשיש נושא במאגר — ערך ויקיפדיה אחד (הרלוונטי ביותר); בלי נושא — עד שניים */
-  const web = await wikiHeContext(entries[0]?.title || query, { limit: entries.length ? 1 : 2 });
+  /* ויקיפדיה + פסוקים מלאים מהתנ״ך (Sefaria) — במקביל */
+  const [web, verses, kab] = await Promise.all([
+    wikiHeContext(entries[0]?.title || query, { limit: entries.length ? 1 : 2 }),
+    versesContext(query, entries, side),
+    side === 'religion' ? kabbalahContext(query, entries) : Promise.resolve([]),
+  ]);
   const webContext = web.map(w => `ערך: ${w.title} (${w.url})\n${w.extract}`).join('\n\n');
 
   const persona = side === 'religion'
@@ -1188,6 +1200,7 @@ app.post('/api/faith-science', async (req, res) => {
     'ייחוס בשם — כלל קשיח: לאדם בשמו (רב, מדען, מנחה, ערוץ) מותר לייחס רק טענה שמופיעה בבסיס הידע בשמו, בניסוח נאמן ובלי להרחיב. אל תוסיף בשמו מסקנות, הסברים או ציטוטים שאינם שם. הסבר או מסקנה משלך — נסח בלי שם של אדם.',
     'השתמש בכל בסיס הידע של הנושא: שלב 2–3 טיעונים מדוברים ומקורות שונים, ותן עדיפות לנקודות החדשות ביותר (הן מופיעות ראשונות ברשימה) — אל תחזור תמיד על אותו דובר.',
     'אם בבסיס הידע יש טיעון ממקור ישראלי (רב, מרצה, ערוץ, דיבייט או אתר ישראלי) — שלב אותו בתשובה ובשמו, למשל "כפי שטען הרב מיכאל אברהם בדיבייט ראש בראש". מקורות ישראליים קודמים לכלליים.',
+    'אם מצורפים "פסוקים מהתנ״ך" או "קטעים מספרי הזוהר והקבלה" — כשהשאלה מבקשת מקור, "איפה כתוב" או ציטוט, צטט מהם פסוק או קטע אחד או שניים בדיוק כפי שהם, עם ההפניה. אל תצטט פסוק או קטע שאינו ברשימה, ואל תשנה את נוסחו.',
     'בסוף, בשורה נפרדת, כתוב "מקורות:" ואחריו 1–3 מקורות — מתוך בסיס הידע, ואם השתמשת בויקיפדיה — "ויקיפדיה: <שם הערך>".',
   ].join('\n');
 
@@ -1198,6 +1211,7 @@ app.post('/api/faith-science', async (req, res) => {
       content: [
         entries.length ? `בסיס הידע (מקור ראשי):\n${kbContext}` : '',
         web.length ? `מידע משלים מויקיפדיה (מקור משני):\n${webContext}` : '',
+        versesPromptBlock(verses, kab),
         `השאלה או הטענה בוויכוח בין דת למדע: "${query}"`,
       ].filter(Boolean).join('\n\n'),
     },

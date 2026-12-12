@@ -17,6 +17,7 @@
 import express from 'express';
 import { createHmac, randomUUID } from 'crypto';
 import { findKbEntries } from '../data/faithScienceKb.js';
+import { versesContext, versesPromptBlock, kabbalahContext } from '../lib/sefariaVerses.js';
 
 const SESSIONS = new Map(); // id → session
 const MAX_SESSIONS = 50;
@@ -279,13 +280,14 @@ export function createFactCallRouter({ io, llm }) {
     const recent = (Array.isArray(req.body?.recent) ? req.body.recent : []).slice(-10)
       .map(r => `${String(r?.speaker || '').slice(0, 30)}: ${String(r?.text || '').slice(0, 500)}`).join('\n');
     const kb = findKbEntries(question, 2) || [];
+    const [verses, kab] = await Promise.all([versesContext(question, kb, null, 4), kabbalahContext(question, kb)]);
     const kbText = kb.map(e => {
       const pts = [...(e.religion?.points || []).slice(0, 4), ...(e.science?.points || []).slice(0, 4)];
       return `נושא: ${e.title}\n- ${pts.join('\n- ')}`;
     }).join('\n\n');
     const system = `אתה עוזר אישי ושקט של המשתמש בזמן שיחה טלפונית/ויכוח חי (מאמין ↔ אתאיסט). המשתמש כותב לך שאלות בזמן אמת כדי לדייק טענות — הצד השני לא רואה את הצ'אט.
 השב בעברית, קצר ותכליתי: התשובה הישירה במשפט הראשון (שם, תאריך, מספר, מקור), ואחריה לכל היותר 2–3 משפטים של הקשר או נקודה שאפשר להשתמש בה בוויכוח. בלי markdown (#, **). אם אינך בטוח — אמור זאת במפורש.
-${kbText ? `\nמאגר המקורות (עדיף עליו כשרלוונטי):\n${kbText}\n` : ''}${recent ? `\nמה נאמר לאחרונה בשיחה (תמלול אוטומטי, ייתכנו שיבושים):\n${recent}\n` : ''}`;
+${kbText ? `\nמאגר המקורות (עדיף עליו כשרלוונטי):\n${kbText}\n` : ''}${verses.length || kab.length ? `\n${versesPromptBlock(verses, kab)}\nכשנשאלים «איפה כתוב» — צטט מכאן פסוק מדויק עם ההפניה; אל תצטט פסוק שאינו כאן.\n` : ''}${recent ? `\nמה נאמר לאחרונה בשיחה (תמלול אוטומטי, ייתכנו שיבושים):\n${recent}\n` : ''}`;
     try {
       const answer = String(await llm([{ role: 'system', content: system }, ...history, { role: 'user', content: question }], 700) || '').trim();
       if (!answer) return res.status(502).json({ error: 'לא התקבלה תשובה' });
