@@ -1181,7 +1181,8 @@ app.post('/api/faith-science', async (req, res) => {
   /* ויקיפדיה + פסוקים מלאים מהתנ״ך (Sefaria) — במקביל */
   const [web, verses, kab] = await Promise.all([
     wikiHeContext(entries[0]?.title || query, { limit: entries.length ? 1 : 2 }),
-    versesContext(query, entries, side),
+    /* אותם פסוקים לשני הצדדים — כדי ששני המלבנים יפנו לאותם מקורות */
+    versesContext(query, entries, null),
     side === 'religion' ? kabbalahContext(query, entries) : Promise.resolve([]),
   ]);
   const webContext = web.map(w => `ערך: ${w.title} (${w.url})\n${w.extract}`).join('\n\n');
