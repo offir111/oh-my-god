@@ -1009,13 +1009,14 @@ app.post('/api/science-search', async (req, res) => {
  * body: { query, side: 'religion' | 'science' }
  * מוצאים את הנושא המתאים במאגר ומעבירים אותו ל־AI כבסיס עובדתי; אם אין נושא מתאים — עונים בזהירות מהידע הכללי.
  */
-function kbSideText(entry, side) {
+function kbSideText(entry, side, { newestFirst = false } = {}) {
   const s = side === 'science' ? entry.science : entry.religion;
+  const pts = newestFirst ? [...s.points].reverse() : s.points;
   return [
     `נושא: ${entry.title}`,
     `סיכום: ${s.short}`,
-    'נקודות:',
-    ...s.points.map((p, i) => `${i + 1}. ${p}`),
+    newestFirst ? 'נקודות (החדשות ביותר במאגר ראשונות):' : 'נקודות:',
+    ...pts.map((p, i) => `${i + 1}. ${p}`),
     `מקורות: ${s.sources.join('; ')}`,
   ].join('\n');
 }
@@ -1084,10 +1085,24 @@ function kbSpeakersOf(entries, side, explanation) {
     const core = expertCoreName(ex.name);
     if (core.length < 3) continue;
     if (text.includes(core) && String(explanation).includes(core)) {
-      out.push({ name: ex.name.replace(/\s*\(.*?\)\s*/g, ' ').trim(), side: ex.side, group: ex.group || '' });
+      out.push({ name: ex.name.replace(/\s*\(.*?\)\s*/g, ' ').trim(), side: ex.side, group: ex.group || '', url: kbSpeakerUrl(entries, side, ex, core) });
     }
   }
   return out.slice(0, 4);
+}
+
+/** קישור למקור של דובר: מקור במאגר שמזכיר אותו (עם כתובת) → כתובת בתוך הטיעון שלו → האתר שלו מרשימת המומחים */
+const URL_RE = /((?:https?:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/[^\s);,»״"]*)?)/i;
+function toUrl(m) { return m && !/^\d/.test(m) ? (m.startsWith('http') ? m : `https://${m}`) : null; }
+function kbSpeakerUrl(entries, side, ex, core) {
+  const last = core.split(/\s+/).pop();
+  for (const e of entries) {
+    const s = side === 'science' ? e.science : e.religion;
+    for (const src of s.sources) if ((src.includes(core) || (last.length > 2 && src.includes(last))) && URL_RE.test(src)) return toUrl(src.match(URL_RE)[1]);
+    for (const pt of s.points) if (pt.includes(core) && URL_RE.test(pt)) return toUrl(pt.match(URL_RE)[1]);
+  }
+  for (const w of ex.where || []) if (/^[a-z0-9.-]+\.[a-z]{2,}/i.test(w)) return toUrl(w);
+  return null;
 }
 
 /** מקורות המאגר (לצד הנבחר) עם קישור לחיץ כשיש כתובת */
@@ -1125,7 +1140,8 @@ app.post('/api/faith-science', async (req, res) => {
   if (cached && Date.now() - cached.at < FAITH_CACHE_TTL) return res.json({ ...cached.payload, cached: true });
 
   const entries = findKbEntries(query, 2);
-  const kbContext = entries.map(e => kbSideText(e, side)).join('\n\n---\n\n');
+  /* כל טיעוני הנושא מהמאגר המעודכן — החדשים ביותר ראשונים, כדי שתוספות חדשות למאגר ייכנסו לתשובות */
+  const kbContext = entries.map(e => kbSideText(e, side, { newestFirst: true })).join('\n\n---\n\n');
   /* גישה ראשונית: מאגר הידע. גישה משלימה: ויקיפדיה העברית (לפי שם הנושא במאגר אם נמצא, אחרת לפי השאלה) */
   /* כשיש נושא במאגר — ערך ויקיפדיה אחד (הרלוונטי ביותר); בלי נושא — עד שניים */
   const web = await wikiHeContext(entries[0]?.title || query, { limit: entries.length ? 1 : 2 });
@@ -1143,6 +1159,7 @@ app.post('/api/faith-science', async (req, res) => {
       : 'אין לנושא הזה רשומה במאגר. ענה רק מידע שאתה בטוח בו; אל תמציא מקורות, ציטוטים או מספרים, ואם יש ספק — אמור זאת.',
     'אם מצורף "מידע משלים מויקיפדיה" — הוא משני: השתמש בו רק להשלמת פרטים רלוונטיים, התעלם מערך שאינו קשור לשאלה, ואם יש סתירה — בסיס הידע קודם.',
     'ייחוס בשם — כלל קשיח: לאדם בשמו (רב, מדען, מנחה, ערוץ) מותר לייחס רק טענה שמופיעה בבסיס הידע בשמו, בניסוח נאמן ובלי להרחיב. אל תוסיף בשמו מסקנות, הסברים או ציטוטים שאינם שם. הסבר או מסקנה משלך — נסח בלי שם של אדם.',
+    'השתמש בכל בסיס הידע של הנושא: שלב 2–3 טיעונים מדוברים ומקורות שונים, ותן עדיפות לנקודות החדשות ביותר (הן מופיעות ראשונות ברשימה) — אל תחזור תמיד על אותו דובר.',
     'אם בבסיס הידע יש טיעון ממקור ישראלי (רב, מרצה, ערוץ, דיבייט או אתר ישראלי) — שלב אותו בתשובה ובשמו, למשל "כפי שטען הרב מיכאל אברהם בדיבייט ראש בראש". מקורות ישראליים קודמים לכלליים.',
     'בסוף, בשורה נפרדת, כתוב "מקורות:" ואחריו 1–3 מקורות — מתוך בסיס הידע, ואם השתמשת בויקיפדיה — "ויקיפדיה: <שם הערך>".',
   ].join('\n');
