@@ -1255,9 +1255,31 @@ app.get('/api/faith-science/topics', (_req, res) => {
       count: e.religion.points.length + e.science.points.length,
       religion: e.religion.short,
       science: e.science.short,
+      /* שמות מקורות + קישור — מוצגים מיד בלחיצה על נושא, לפני שתשובת ה־AI מגיעה */
+      relSpk: kbStaticSpeakers(e, 'religion'),
+      sciSpk: kbStaticSpeakers(e, 'science'),
     })),
   });
 });
+
+/** דוברים / מקורות של נושא (בלי תלות בתשובה): מומחים שמוזכרים בטיעונים + מקורות עם קישור — החדשים קודם */
+function kbStaticSpeakers(entry, side) {
+  const s = side === 'science' ? entry.science : entry.religion;
+  const text = normQ(s.points.join(' '));
+  const out = [];
+  for (const ex of KB_EXPERTS) {
+    const core = normQ(expertCoreName(ex.name)).replace(/^ערוץ\s+/, '');
+    if (core.length < 3 || !text.includes(core)) continue;
+    const url = kbSpeakerUrl([entry], side, ex, core);
+    if (!url) continue;
+    out.push({ name: ex.name.replace(/\s*\(.*?\)\s*/g, ' ').trim(), side: ex.side, group: ex.group || '', url });
+  }
+  for (const c of kbCitedSources([entry], side, '')) {
+    if (out.some(o => o.url === c.url || normQ(o.name).includes(normQ(c.name)) || normQ(c.name).includes(normQ(o.name)))) continue;
+    out.push(c);
+  }
+  return out.slice(0, 4);
+}
 
 /** כל הטיעונים והמקורות של נושא אחד — לחלונית שנפתחת בלחיצה על המונה ליד כותרת הנושא */
 app.get('/api/faith-science/topic/:id', (req, res) => {
