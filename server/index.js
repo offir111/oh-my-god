@@ -1078,17 +1078,44 @@ function expertCoreName(name) {
     .trim();
 }
 /** דוברים מגרעין המומחים שמופיעים גם בנקודות המאגר שנבחרו וגם בתשובה עצמה */
+const normQ = (t) => String(t || '').replace(/[«»"״'׳]/g, '');
 function kbSpeakersOf(entries, side, explanation) {
-  const text = entries.map(e => (side === 'science' ? e.science : e.religion).points.join(' ')).join(' ');
+  const text = normQ(entries.map(e => (side === 'science' ? e.science : e.religion).points.join(' ')).join(' '));
+  const expl = normQ(explanation);
   const out = [];
   for (const ex of KB_EXPERTS) {
-    const core = expertCoreName(ex.name);
+    const core = normQ(expertCoreName(ex.name)).replace(/^ערוץ\s+/, '');
     if (core.length < 3) continue;
-    if (text.includes(core) && String(explanation).includes(core)) {
+    if (text.includes(core) && expl.includes(core)) {
       out.push({ name: ex.name.replace(/\s*\(.*?\)\s*/g, ' ').trim(), side: ex.side, group: ex.group || '', url: kbSpeakerUrl(entries, side, ex, core) });
     }
   }
+  /* מקורות מהמאגר שהתשובה נשענת עליהם (גם כשאינם ברשימת המומחים — ערוץ, ספר, מחקר) — כשם לחיץ */
+  for (const c of kbCitedSources(entries, side, explanation)) {
+    if (out.length >= 4) break;
+    if (out.some(o => normQ(o.name).includes(normQ(c.name)) || normQ(c.name).includes(normQ(o.name)) || (c.url && o.url === c.url))) continue;
+    out.push(c);
+  }
   return out.slice(0, 4);
+}
+
+/** מקורות הצד שהתשובה מזכירה (לפי שם המקור); אם לא הוזכר אף אחד — המקורות החדשים ביותר שיש להם קישור */
+function kbCitedSources(entries, side, explanation) {
+  const expl = normQ(explanation);
+  const all = [];
+  for (const e of entries) {
+    const s = side === 'science' ? e.science : e.religion;
+    for (const src of s.sources) {
+      const m = String(src).match(URL_RE);
+      const url = m ? toUrl(m[1]) : null;
+      const name = String(src).split(/\s+[—–-]\s+|,\s|\s\(/)[0].replace(/[«»"]/g, '').trim();
+      if (name.length < 3) continue;
+      all.push({ name, url, side: side === 'science' ? 'מדע' : 'דת', group: 'מקור' });
+    }
+  }
+  const cited = all.filter(c => { const n = normQ(c.name); return expl.includes(n) || expl.includes(n.split(/\s+/).pop()); });
+  const pick = (cited.length ? cited : [...all].reverse().filter(c => c.url)).filter((c, i, a) => a.findIndex(x => x.name === c.name) === i);
+  return pick.slice(0, 3);
 }
 
 /** קישור למקור של דובר: מקור במאגר שמזכיר אותו (עם כתובת) → כתובת בתוך הטיעון שלו → האתר שלו מרשימת המומחים */
