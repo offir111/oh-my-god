@@ -14,6 +14,7 @@
  *  FACT_CALL_ALLOWED — רשימת טלפונים (מופרדים בפסיק, בפורמט +972...) שמותר להם להתחיל שיחה (הגנה מעלויות)
  *  אופציונלי: FACT_CALL_LANG (ברירת מחדל he-IL), FACT_CALL_ENGINE (google), FACT_CALL_MODEL (telephony)
  */
+import { kbFirstSystemMessage } from '../lib/kbSearch.js';
 import express from 'express';
 import { createHmac, randomUUID } from 'crypto';
 import { findKbEntries } from '../data/faithScienceKb.js';
@@ -289,7 +290,7 @@ export function createFactCallRouter({ io, llm }) {
 השב בעברית, קצר ותכליתי: התשובה הישירה במשפט הראשון (שם, תאריך, מספר, מקור), ואחריה לכל היותר 2–3 משפטים של הקשר או נקודה שאפשר להשתמש בה בוויכוח. בלי markdown (#, **). אם אינך בטוח — אמור זאת במפורש.
 ${kbText ? `\nמאגר המקורות (עדיף עליו כשרלוונטי):\n${kbText}\n` : ''}${verses.length || kab.length ? `\n${versesPromptBlock(verses, kab)}\nכשנשאלים «איפה כתוב» — צטט מכאן פסוק מדויק עם ההפניה; אל תצטט פסוק שאינו כאן.\n` : ''}${recent ? `\nמה נאמר לאחרונה בשיחה (תמלול אוטומטי, ייתכנו שיבושים):\n${recent}\n` : ''}`;
     try {
-      const answer = String(await llm([{ role: 'system', content: system }, ...history, { role: 'user', content: question }], 700) || '').trim();
+      const answer = String(await llm([{ role: 'system', content: system }, kbFirstSystemMessage(question), ...history, { role: 'user', content: question }], 700) || '').trim();
       if (!answer) return res.status(502).json({ error: 'לא התקבלה תשובה' });
       res.json({ answer });
     } catch (e) {

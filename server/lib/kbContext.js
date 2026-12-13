@@ -4,9 +4,7 @@
  * אם נמצא — מצרפים אותו כהודעת system, כדי שה־AI יסתמך עליו לפני הידע הכללי שלו (וידע מהרשת בא רק אחריו).
  * קריאה שכבר מכילה את המאגר (למשל /api/faith-science) או שאינה צריכה אותו — מעבירה skipKb: true.
  */
-import { findKbEntries } from '../data/faithScienceKb.js';
-
-const MARK = '[מאגר מקורות]';
+import { kbSearchContext, KB_MARK as MARK } from './kbSearch.js';
 
 function textOf(content) {
   if (typeof content === 'string') return content;
@@ -21,14 +19,6 @@ function lastUserText(messages) {
   return '';
 }
 
-function sideText(label, s) {
-  return [
-    `${label}: ${s.short}`,
-    ...s.points.slice(0, 4).map(p => `- ${p}`),
-    `מקורות (${label}): ${s.sources.slice(0, 4).join('; ')}`,
-  ].join('\n');
-}
-
 /** מחזיר עותק של messages עם הקשר מהמאגר (אם נמצא נושא מתאים); אחרת את messages כמו שהם */
 export function injectKbContext(messages) {
   try {
@@ -36,16 +26,16 @@ export function injectKbContext(messages) {
     if (messages.some(m => textOf(m?.content).includes(MARK))) return messages;
     const q = lastUserText(messages);
     if (q.length < 2) return messages;
-    const [entry] = findKbEntries(q.slice(-600), 1);
-    if (!entry) return messages;
+    /* חיפוש במאגר: כשלים לוגיים, נושאי דת/מדע (כותרות, כינויים וטיעונים), מקורות ומומחים */
+    const ctx = kbSearchContext(q.slice(-600));
     const block = [
-      `${MARK} זהו מקור המידע הראשון של האפליקציה (מאגר דת / מדע, כולל מקורות ישראליים).`,
-      'אם הנושא שלמטה קשור לשיחה — הסתמך עליו לפני כל ידע כללי או מידע מהרשת, אל תסתור אותו ואל תמציא מקורות שאינם בו; מקורות ישראליים שבו — הזכר בשמם כשזה טבעי.',
-      'אם הנושא אינו קשור לשיחה — התעלם ממנו לחלוטין. שמור על הדמות, הסגנון והאורך שהוגדרו לך.',
-      `נושא: ${entry.title}`,
-      sideText('עמדת הדת', entry.religion),
-      sideText('עמדת המדע', entry.science),
-    ].join('\n');
+      `${MARK} הנחיה גורפת: מאגר המקורות של האפליקציה הוא מקור המידע הראשון. ידע כללי מהרשת — רק כהשלמה למאגר.`,
+      ctx
+        ? 'אם מה שנמצא במאגר (למטה) קשור לשיחה — הסתמך עליו לפני כל ידע כללי, אל תסתור אותו ואל תמציא מקורות שאינם בו; מקורות ומומחים שבו — הזכר בשמם כשזה טבעי.'
+        : 'לא נמצאה התאמה ישירה במאגר להודעה האחרונה — אפשר להשתמש בידע הכללי.',
+      'אם מה שנמצא אינו קשור — התעלם ממנו. שמור על הדמות, הסגנון, האורך ופורמט הפלט שהוגדרו לך.',
+      ctx ? `נמצא במאגר:\n${ctx}` : '',
+    ].filter(Boolean).join('\n');
     const kbMsg = { role: 'system', content: block };
     const firstNonSystem = messages.findIndex(m => m?.role !== 'system');
     const at = firstNonSystem === -1 ? messages.length : firstNonSystem;

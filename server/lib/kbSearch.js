@@ -1,0 +1,91 @@
+/**
+ * חיפוש במאגר המקורות של האפליקציה — הנחיה גורפת לכל חיפוש / שאלת AI:
+ * קודם מאגר המקורות (כשלים לוגיים, נושאי דת/מדע עם טיעונים ומקורות, מומחים), ורק כהשלמה ידע עולמי כללי.
+ */
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { FAITH_SCIENCE_KB, findKbEntries, normalizeHe } from '../data/faithScienceKb.js';
+import { LOGICAL_FALLACY_DETAILS } from '../data/logicalFallacyDetails.js';
+
+export const KB_MARK = '[מאגר מקורות]';
+const DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
+let EXPERTS = [];
+try {
+  const d = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'kbExperts.json'), 'utf8'));
+  EXPERTS = Array.isArray(d) ? d : (d.experts || []);
+} catch { EXPERTS = []; }
+
+const STOP = new Set(['של', 'על', 'את', 'מה', 'זה', 'זו', 'האם', 'לא', 'כל', 'עם', 'גם', 'או', 'אם', 'כי', 'הוא', 'היא', 'יש', 'אין', 'אני', 'לי', 'מי', 'איך', 'למה', 'תסביר', 'הסבר', 'בבקשה', 'כשל', 'כשלים', 'לוגי', 'לוגיים']);
+/** קיפול כתיב מלא/חסר: «פניה»=«פנייה», «לרוב»=«לרב» */
+const fold = (w) => w.replace(/[וי]/g, '').replace(/ך/g, 'כ').replace(/ם/g, 'מ').replace(/ן/g, 'נ').replace(/ף/g, 'פ').replace(/ץ/g, 'צ');
+const toks = (s) => normalizeHe(s).split(' ').filter(w => w.length >= 2 && !STOP.has(w)).map(fold).filter(w => w.length >= 2);
+
+/* שם הכשל = המפתח באנגלית + המשפט הפותח של ההסבר (שם עברי ושמות נרדפים) */
+const FALLACIES = Object.entries(LOGICAL_FALLACY_DETAILS).map(([key, text]) => {
+  const head = String(text).split(/\s(?:היא|הוא|מתרחש|מתרחשת)\s|\.\s/)[0].slice(0, 160);
+  return { key, text: String(text), nameToks: new Set(toks(`${key} ${head}`)), bodyToks: new Set(toks(text)) };
+});
+
+function matchFallacies(q, limit = 2) {
+  const qt = toks(q);
+  if (!qt.length) return [];
+  return FALLACIES.map(f => {
+    let s = 0;
+    for (const w of qt) {
+      if (f.nameToks.has(w)) s += 3;
+      else if ([...f.nameToks].some(n => n.length >= 3 && w.length >= 3 && (n.startsWith(w) || w.startsWith(n)))) s += 2;
+      else if (f.bodyToks.has(w)) s += 0.5;
+    }
+    return { f, s: s / Math.max(1, qt.length) };
+  }).filter(x => x.s >= 1.5).sort((a, b) => b.s - a.s).slice(0, limit).map(x => x.f);
+}
+
+/* נושאי המאגר: לפי כותרות וכינויים, ואם אין — לפי חפיפת מילים בטיעונים עצמם */
+function matchTopics(q, limit = 2) {
+  const byName = findKbEntries(q, limit);
+  if (byName.length) return byName;
+  const qt = new Set(toks(q));
+  if (qt.size < 2) return [];
+  return FAITH_SCIENCE_KB.map(e => {
+    const all = [...(e.religion?.points || []), ...(e.science?.points || [])].join(' ');
+    const et = new Set(toks(all));
+    let hit = 0; for (const w of qt) if (et.has(w)) hit += 1;
+    return { e, s: hit / qt.size };
+  }).filter(x => x.s >= 0.6).sort((a, b) => b.s - a.s).slice(0, limit).map(x => x.e);
+}
+
+function matchExperts(q, limit = 3) {
+  const qt = new Set(toks(q));
+  return EXPERTS.filter(x => {
+    const nt = toks(x.name).filter(w => w.length >= 3);
+    return nt.length && nt.some(w => qt.has(w));
+  }).slice(0, limit);
+}
+
+/** בלוק טקסט של מה שנמצא במאגר המקורות עבור השאלה ('' אם אין התאמה) */
+export function kbSearchContext(question) {
+  const q = String(question || '').slice(0, 600);
+  const parts = [];
+  for (const f of matchFallacies(q)) parts.push(`כשל לוגי במאגר — ${f.key}:\n${f.text}`);
+  for (const e of matchTopics(q)) {
+    const side = (label, s) => s ? `${label}:\n${(s.points || []).slice(0, 8).map(p => `- ${p}`).join('\n')}${(s.sources || []).length ? `\nמקורות: ${s.sources.slice(0, 6).join(' | ')}` : ''}` : '';
+    parts.push(`נושא במאגר — ${e.title}\n${side('צד הדת', e.religion)}\n${side('צד המדע והביקורת', e.science)}`);
+  }
+  for (const x of matchExperts(q)) parts.push(`מומחה במאגר — ${x.name} (${x.side || ''}): ${x.role || ''}${x.where ? ` · ${[].concat(x.where).join(', ')}` : ''}`);
+  return parts.join('\n\n').slice(0, 9000);
+}
+
+/** הודעת system גורפת: מאגר המקורות קודם, ידע עולמי כללי רק כהשלמה */
+export function kbFirstSystemMessage(question) {
+  const ctx = kbSearchContext(question);
+  const rule = `${KB_MARK} הנחיה גורפת: כל חיפוש או שאלה נענים קודם כל לפי מאגר המקורות של האפליקציה (כשלים לוגיים, נושאי דת ומדע, מקורות ומומחים). רק כהשלמה למאגר מוסיפים ידע עולמי כללי.
+- אם השאלה היא מונח קצר או שם (למשל שם של כשל לוגי, כמו «פנייה לרוב») — זהה אותו והסבר אותו ישירות. אל תבקש הבהרה ואל תשאל «תוכל להרחיב».
+- אל תמציא מקורות; צטט רק מקורות שמופיעים במאגר או שאתה בטוח בהם.`;
+  return {
+    role: 'system',
+    content: ctx
+      ? `${rule}\n\nמה שנמצא במאגר המקורות לשאלה זו (השתמש בו כבסיס התשובה):\n${ctx}`
+      : `${rule}\n\nלא נמצאה התאמה ישירה במאגר המקורות לשאלה זו — ענה מהידע העולמי הכללי.`,
+  };
+}
