@@ -50,6 +50,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { FAITH_SCIENCE_KB, findKbEntries } from './data/faithScienceKb.js';
+import { kbFirstSystemMessage } from './lib/kbSearch.js';
 import { injectKbContext } from './lib/kbContext.js';
 
 function groqForApiRoutes() {
@@ -84,10 +85,10 @@ app.use('/api/fact-call', createFactCallRouter({
   io,
   llm: async (messages, maxTokens) => {
     if (claudeEnabled()) {
-      try { const t = await claudeComplete({ messages, max_tokens: maxTokens, skipKb: true }); if (t) return t; }
+      try { const t = await claudeComplete({ messages, max_tokens: maxTokens }); if (t) return t; }
       catch (e) { console.error('[fact-call] claude error — falling back to Groq:', e.message); }
     }
-    const r = await chatCompletionWithFallback(groqForApiRoutes(), { max_tokens: maxTokens, messages, skipKb: true }, 'fact-call');
+    const r = await chatCompletionWithFallback(groqForApiRoutes(), { max_tokens: maxTokens, messages }, 'fact-call');
     return r.choices?.[0]?.message?.content || '';
   },
 }));
@@ -862,6 +863,7 @@ app.post('/api/bible-search', async (req, res) => {
             role: 'system',
             content: `אתה עוזר ידע כללי ומומחה תנ"ך. ענה בעברית על כל שאלה — לא משנה הנושא. ללא markdown. ללא פתיח. קפוץ ישירות לתשובה.`,
           },
+          kbFirstSystemMessage(query),
           { role: 'user', content: query },
         ],
       },
@@ -897,6 +899,7 @@ app.post('/api/kabbalah-search', async (req, res) => {
             role: 'system',
             content: `אתה עוזר ידע כללי ומומחה קבלה יהודית. ענה בעברית על כל שאלה — לא משנה הנושא. ללא markdown. ללא פתיח. קפוץ ישירות לתשובה.`,
           },
+          kbFirstSystemMessage(query),
           { role: 'user', content: query },
         ],
       },
@@ -930,6 +933,7 @@ app.post('/api/zohar-search', async (req, res) => {
             role: 'system',
             content: `אתה עוזר ידע כללי ומומחה ספר הזוהר. ענה בעברית על כל שאלה — לא משנה הנושא. ללא markdown. ללא פתיח. קפוץ ישירות לתשובה.`,
           },
+          kbFirstSystemMessage(query),
           { role: 'user', content: query },
         ],
       },
@@ -989,6 +993,7 @@ app.post('/api/science-search', async (req, res) => {
             role: 'system',
             content: `אתה עוזר ידע כללי ומדען מנוסה. ענה בעברית על כל שאלה — לא משנה הנושא. ללא markdown. ללא פתיח. קפוץ ישירות לתשובה.`,
           },
+          kbFirstSystemMessage(query),
           { role: 'user', content: query },
         ],
       },
@@ -1370,6 +1375,7 @@ app.post('/api/knowledge-ask', async (req, res) => {
 3. בלי markdown (#, **); טקסט רגיל בלבד.
 4. אם חסר מידע — ציין זאת בקצרה.`,
           },
+          kbFirstSystemMessage(question),
           { role: 'user', content: question },
         ],
       },
