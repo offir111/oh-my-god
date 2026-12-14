@@ -1172,9 +1172,11 @@ function faithCacheKey(side, q) {
 app.post('/api/faith-science', async (req, res) => {
   const query = String(req.body?.query || '').trim().slice(0, 1500);
   const side = req.body?.side === 'science' ? 'science' : 'religion';
+  /* rebut: הטענה נאמרה עכשיו בוויכוח על ידי הצד שכנגד — מחזירים מענה נגדי מנקודת מבט של side, כעזרה ליוזר */
+  const rebut = req.body?.rebut === true;
   if (!query) return res.status(400).json({ error: 'missing query' });
 
-  const cacheKey = faithCacheKey(side, query);
+  const cacheKey = faithCacheKey(side, query) + (rebut ? '|rebut' : '');
   const cached = FAITH_CACHE.get(cacheKey);
   if (cached && Date.now() - cached.at < FAITH_CACHE_TTL) return res.json({ ...cached.payload, cached: true });
 
@@ -1208,6 +1210,10 @@ app.post('/api/faith-science', async (req, res) => {
     'אם בבסיס הידע יש טיעון ממקור ישראלי (רב, מרצה, ערוץ, דיבייט או אתר ישראלי) — שלב אותו בתשובה ובשמו, למשל "כפי שטען הרב מיכאל אברהם בדיבייט ראש בראש". מקורות ישראליים קודמים לכלליים.',
     'אם מצורפים "פסוקים מהתנ״ך" או "קטעים מספרי הזוהר והקבלה" — כשהשאלה מבקשת מקור, "איפה כתוב" או ציטוט, צטט מהם פסוק או קטע אחד או שניים בדיוק כפי שהם, עם ההפניה. אל תצטט פסוק או קטע שאינו ברשימה, ואל תשנה את נוסחו.',
     'בסוף, בשורה נפרדת, כתוב "מקורות:" ואחריו 1–3 מקורות — מתוך בסיס הידע, ואם השתמשת בויקיפדיה — "ויקיפדיה: <שם הערך>".',
+    ...(rebut ? [
+      'מצב ויכוח חי: הטענה שלמטה נאמרה עכשיו על ידי הצד שכנגד, והמשתמש צריך לענות לו מיד. אל תסביר את הטענה — השב עליה.',
+      'פתח במשפט אחד חד שהמשתמש יכול לומר כמו שהוא, ואחריו 2–4 טיעוני נגד קצרים, כל אחד בשורה נפרדת שמתחילה ב־"• ", מבוססים על בסיס הידע ובשם הדובר כשהטיעון שלו. בלי פתיחים ובלי נימוסים.',
+    ] : []),
   ].join('\n');
 
   const messages = [
@@ -1218,7 +1224,9 @@ app.post('/api/faith-science', async (req, res) => {
         entries.length ? `בסיס הידע (מקור ראשי):\n${kbContext}` : '',
         web.length ? `מידע משלים מויקיפדיה (מקור משני):\n${webContext}` : '',
         versesPromptBlock(verses, kab),
-        `השאלה או הטענה בוויכוח בין דת למדע: "${query}"`,
+        rebut
+          ? `הטענה שהעלה עכשיו הצד שכנגד (${side === 'religion' ? 'מצד המדע והביקורת' : 'מצד הדת'}): "${query}"`
+          : `השאלה או הטענה בוויכוח בין דת למדע: "${query}"`,
       ].filter(Boolean).join('\n\n'),
     },
   ];
