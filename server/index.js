@@ -1059,7 +1059,7 @@ async function wikiHeContext(query, { limit = 2, timeoutMs = 4500 } = {}) {
 const KB_CATEGORY_OF = {
   'god-existence': 'אלוהים ואמונה', watchmaker: 'אלוהים ואמונה', cosmological: 'אלוהים ואמונה', 'fine-tuning': 'אלוהים ואמונה',
   'burden-of-proof': 'אלוהים ואמונה', pascal: 'אלוהים ואמונה', 'many-religions': 'אלוהים ואמונה', 'origin-of-religion': 'אלוהים ואמונה',
-  'science-vs-religion': 'אלוהים ואמונה', 'faith-happiness': 'אלוהים ואמונה',
+  'science-vs-religion': 'אלוהים ואמונה', 'faith-happiness': 'אלוהים ואמונה', 'straw-man': 'אלוהים ואמונה',
   'big-bang': 'מדע וטבע', 'age-of-world': 'מדע וטבע', evolution: 'מדע וטבע', 'human-origin': 'מדע וטבע', abiogenesis: 'מדע וטבע',
   multiverse: 'מדע וטבע', 'consciousness-soul': 'מדע וטבע', 'near-death': 'מדע וטבע', 'supernatural-spirits': 'מדע וטבע', 'alien-life': 'מדע וטבע', 'kashrut-health': 'מדע וטבע',
   'torah-origin': 'מקרא והיסטוריה', sinai: 'מקרא והיסטוריה', exodus: 'מקרא והיסטוריה', flood: 'מקרא והיסטוריה',
