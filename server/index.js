@@ -1193,13 +1193,16 @@ app.post('/api/faith-science', async (req, res) => {
   const side = req.body?.side === 'science' ? 'science' : 'religion';
   /* rebut: הטענה נאמרה עכשיו בוויכוח על ידי הצד שכנגד — מחזירים מענה נגדי מנקודת מבט של side, כעזרה ליוזר */
   const rebut = req.body?.rebut === true;
+  /* המשך באותו נושא: בקשה נוספת של המשתמש + מה שכבר נאמר (כדי לא לחזור עליו) */
+  const followup = rebut ? String(req.body?.followup || '').trim().slice(0, 600) : '';
+  const prevPts = rebut && Array.isArray(req.body?.prev) ? req.body.prev.map(x => String(x || '').slice(0, 200)).slice(0, 16) : [];
   if (!query) return res.status(400).json({ error: 'missing query' });
 
-  const cacheKey = faithCacheKey(side, query) + (rebut ? '|rebut' : '');
+  const cacheKey = faithCacheKey(side, followup ? `${query} ⟶ ${followup} ⟶ ${prevPts.length}` : query) + (rebut ? '|rebut' : '');
   const cached = FAITH_CACHE.get(cacheKey);
   if (cached && Date.now() - cached.at < FAITH_CACHE_TTL) return res.json({ ...cached.payload, cached: true });
 
-  const entries = rebut ? rankTopicsForClaim(query, 2) : findKbEntries(query, 2);
+  const entries = rebut ? rankTopicsForClaim(followup ? `${query} ${followup}` : query, 2) : findKbEntries(query, 2);
   /* כל טיעוני הנושא מהמאגר המעודכן — החדשים ביותר ראשונים, כדי שתוספות חדשות למאגר ייכנסו לתשובות */
   const kbContext = entries.map(e => kbSideText(e, side, { newestFirst: true })).join('\n\n---\n\n');
   /* גישה ראשונית: מאגר הידע. גישה משלימה: ויקיפדיה העברית (לפי שם הנושא במאגר אם נמצא, אחרת לפי השאלה) */
@@ -1252,7 +1255,11 @@ app.post('/api/faith-science', async (req, res) => {
         web.length ? `מידע משלים מויקיפדיה (מקור משני):\n${webContext}` : '',
         versesPromptBlock(verses, kab),
         rebut
-          ? `הטענה שהעלה עכשיו הצד שכנגד (${side === 'religion' ? 'מצד המדע והביקורת' : 'מצד הדת'}): "${query}"`
+          ? [
+            `הטענה שהעלה עכשיו הצד שכנגד (${side === 'religion' ? 'מצד המדע והביקורת' : 'מצד הדת'}): "${query}"`,
+            prevPts.length ? `טיעונים שכבר נתת — אל תחזור עליהם:\n${prevPts.map((x, i) => `${i + 1}. ${x}`).join('\n')}` : '',
+            followup ? `בקשת המשך של המשתמש (ענה עליה באותו פורמט, באותו נושא): "${followup}"` : '',
+          ].filter(Boolean).join('\n\n')
           : `השאלה או הטענה בוויכוח בין דת למדע: "${query}"`,
       ].filter(Boolean).join('\n\n'),
     },
