@@ -89,3 +89,41 @@ export function kbFirstSystemMessage(question) {
       : `${rule}\n\nלא נמצאה התאמה ישירה במאגר המקורות לשאלה זו — ענה מהידע העולמי הכללי.`,
   };
 }
+
+/** דירוג נושאי המאגר לטענה בוויכוח: שמות/כינויים (findKbEntries) + חפיפת מילים משוקללת (מילים נדירות שוות יותר)
+ *  בכל טקסט הנושא, ועוד רמז מספרי: «לפני 5700 שנה» / «6000 שנים» → גיל העולם */
+let IDF = null;
+function topicTokens(e) {
+  const all = [e.title, ...(e.aliases || []), e.religion?.short, e.science?.short, ...(e.religion?.points || []), ...(e.science?.points || [])].join(' ');
+  return new Set(toks(all));
+}
+function buildIdf() {
+  const df = new Map();
+  const sets = FAITH_SCIENCE_KB.map(e => { const s = topicTokens(e); for (const w of s) df.set(w, (df.get(w) || 0) + 1); return s; });
+  const N = FAITH_SCIENCE_KB.length;
+  IDF = { sets, w: (t) => Math.log((N + 1) / ((df.get(t) || 0) + 1)) };
+}
+/** רמזים לטענות נפוצות בוויכוח — מחזקים את הנושא הנכון כשמילה כללית כמו «אלוהים» מושכת לנושא אחר */
+const CLAIM_HINTS = [
+  ['torah-origin', /(תור|תנ["״]?ך|חומש|ספר)[^.]{0,40}(כתב|הוכתב|ניתנ|נמסר|קיבל|מסיני|בסיני|מאלוהים|מן השמיים)|משה[^.]{0,30}(כתב|קיבל|הוריד)|מי כתב/, 10],
+  ['sinai', /מעמד הר סיני|הר סיני|טיעון (העד|הכוזרי)|כוזרי/, 4],
+  ['evolution', /אבולוצי|קוף|דרווין/, 8],
+  ['flood', /מבול|תיבת נח/, 10],
+  ['exodus', /יציאת מצרים|קריעת ים סוף|עשר המכות/, 10],
+];
+export function rankTopicsForClaim(q, limit = 2) {
+  if (!IDF) buildIdf();
+  const qt = [...new Set(toks(q))];
+  const byName = new Map(findKbEntries(q, 3).map((e, i) => [e.id, 6 - i * 1.5]));
+  const yearsHint = /(?:\d{3,}[,.]?\d*\s*(?:שנה|שנים|שנות))|(?:לפני\s+[\d,.]+)|(?:בן\s+[\d,.]+\s*שנ)|(?:ששת\s+ימי|שישה\s+ימים)/.test(q);
+  const scored = FAITH_SCIENCE_KB.map((e, i) => {
+    let s = byName.get(e.id) || 0;
+    for (const t of qt) if (IDF.sets[i].has(t)) s += IDF.w(t);
+    if (yearsHint && e.id === 'age-of-world') s += 14;
+    for (const [id, re, b] of CLAIM_HINTS) if (e.id === id && re.test(q)) s += b;
+    return { e, s };
+  }).sort((a, b) => b.s - a.s);
+  if (!scored.length || scored[0].s < 2) return [];
+  const top = scored[0].s;
+  return scored.filter(x => x.s >= top * 0.7).slice(0, limit).map(x => x.e);
+}

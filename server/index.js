@@ -50,7 +50,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { FAITH_SCIENCE_KB, findKbEntries } from './data/faithScienceKb.js';
-import { kbFirstSystemMessage } from './lib/kbSearch.js';
+import { kbFirstSystemMessage, rankTopicsForClaim } from './lib/kbSearch.js';
 import { injectKbContext } from './lib/kbContext.js';
 
 function groqForApiRoutes() {
@@ -1180,14 +1180,15 @@ app.post('/api/faith-science', async (req, res) => {
   const cached = FAITH_CACHE.get(cacheKey);
   if (cached && Date.now() - cached.at < FAITH_CACHE_TTL) return res.json({ ...cached.payload, cached: true });
 
-  const entries = findKbEntries(query, 2);
+  const entries = rebut ? rankTopicsForClaim(query, 2) : findKbEntries(query, 2);
   /* כל טיעוני הנושא מהמאגר המעודכן — החדשים ביותר ראשונים, כדי שתוספות חדשות למאגר ייכנסו לתשובות */
   const kbContext = entries.map(e => kbSideText(e, side, { newestFirst: true })).join('\n\n---\n\n');
   /* גישה ראשונית: מאגר הידע. גישה משלימה: ויקיפדיה העברית (לפי שם הנושא במאגר אם נמצא, אחרת לפי השאלה) */
   /* כשיש נושא במאגר — ערך ויקיפדיה אחד (הרלוונטי ביותר); בלי נושא — עד שניים */
   /* ויקיפדיה + פסוקים מלאים מהתנ״ך (Sefaria) — במקביל */
   const [web, verses, kab] = await Promise.all([
-    wikiHeContext(entries[0]?.title || query, { limit: entries.length ? 1 : 2 }),
+    /* בוויכוח חי עם נושא מהמאגר — בלי ויקיפדיה, כדי שהמענה יישאר ממוקד */
+    (rebut && entries.length) ? Promise.resolve([]) : wikiHeContext(entries[0]?.title || query, { limit: entries.length ? 1 : 2 }),
     /* אותם פסוקים לשני הצדדים — כדי ששני המלבנים יפנו לאותם מקורות */
     versesContext(query, entries, null),
     side === 'religion' ? kabbalahContext(query, entries) : Promise.resolve([]),
@@ -1210,14 +1211,21 @@ app.post('/api/faith-science', async (req, res) => {
     'אם בבסיס הידע יש טיעון ממקור ישראלי (רב, מרצה, ערוץ, דיבייט או אתר ישראלי) — שלב אותו בתשובה ובשמו, למשל "כפי שטען הרב מיכאל אברהם בדיבייט ראש בראש". מקורות ישראליים קודמים לכלליים.',
     'אם מצורפים "פסוקים מהתנ״ך" או "קטעים מספרי הזוהר והקבלה" — כשהשאלה מבקשת מקור, "איפה כתוב" או ציטוט, צטט מהם פסוק או קטע אחד או שניים בדיוק כפי שהם, עם ההפניה. אל תצטט פסוק או קטע שאינו ברשימה, ואל תשנה את נוסחו.',
     'בסוף, בשורה נפרדת, כתוב "מקורות:" ואחריו 1–3 מקורות — מתוך בסיס הידע, ואם השתמשת בויקיפדיה — "ויקיפדיה: <שם הערך>".',
-    ...(rebut ? [
-      'מצב ויכוח חי: הטענה שלמטה נאמרה עכשיו על ידי הצד שכנגד, והמשתמש צריך לענות לו מיד. אל תסביר את הטענה — השב עליה.',
-      'פתח במשפט אחד חד שהמשתמש יכול לומר כמו שהוא, ואחריו 2–4 טיעוני נגד קצרים, כל אחד בשורה נפרדת שמתחילה ב־"• ", מבוססים על בסיס הידע ובשם הדובר כשהטיעון שלו. בלי פתיחים ובלי נימוסים.',
-    ] : []),
+  ].join('\n');
+
+  /* מצב ויכוח חי: פלט JSON של טיעוני נגד ממוקדים בלבד */
+  const rebutRules = [
+    'מצב ויכוח חי. הצד שכנגד אמר עכשיו את הטענה שלמטה. תפקידך: לתת למשתמש טיעוני נגד שסותרים את הטענה הזאת עצמה — ישירות, בעובדות.',
+    'החזר JSON בלבד, בלי שום טקסט לפניו או אחריו, במבנה: {"points":[{"short":"...","more":"...","source":"..."}]}',
+    'short: משפט אחד קצר (עד 15 מילים) שסותר את הטענה בעובדה קונקרטית — מספר, ממצא, פסוק או מקור. בלי פתיח, בלי «הטענה חסרת בסיס», בלי שם המשיב. דוגמאות: לטענה «העולם נברא לפני 5700 שנה» — "היקום קיים כ־13.8 מיליארד שנה."; לטענה «התנ״ך הוכתב מאלוהים למשה בהר סיני» — "התנ״ך נכתב בידי סופרים רבים לאורך מאות שנים, ונחתם לפני כ־2000 שנה."',
+    'more: 1–2 משפטים שמרחיבים את אותה נקודה בלבד (איך יודעים, מה הממצא).',
+    'source: 1–3 מקורות מתוך בסיס הידע שעליהם הנקודה נשענת, מופרדים ב־" · " — תחום או מחקר ושמות הדוברים כפי שמופיעים שם (למשל "חקר המקרא · ד״ר יגאל בן נון"). אם אין מקור כזה בבסיס הידע — מחרוזת ריקה.',
+    '1–4 נקודות, הכי חזקה ראשונה. כל נקודה חייבת לסתור את הטענה הספציפית שנאמרה — לא נקודות כלליות על הנושא, לא פילוסופיה כללית, לא «אלוהי הפערים» ולא «הסתר פנים» אם הטענה לא עוסקת בהם. עדיף נקודה אחת חזקה מארבע חלשות.',
+    'עברית בלבד. אל תמציא מספרים, מחקרים או שמות שאינם בבסיס הידע או ידועים בוודאות.',
   ].join('\n');
 
   const messages = [
-    { role: 'system', content: `${persona}\n\n${rules}` },
+    { role: 'system', content: rebut ? `${persona}\n\n${rebutRules}` : `${persona}\n\n${rules}` },
     {
       role: 'user',
       content: [
@@ -1251,9 +1259,21 @@ app.post('/api/faith-science', async (req, res) => {
       );
       explanation = String(response.choices?.[0]?.message?.content || '').trim();
     }
+    let points = null;
+    if (rebut) {
+      try {
+        const m = explanation.match(/\{[\s\S]*\}/);
+        const j = m ? JSON.parse(m[0]) : null;
+        points = (Array.isArray(j?.points) ? j.points : [])
+          .map(p => ({ short: String(p.short || '').trim(), more: String(p.more || '').trim(), source: String(p.source || '').trim() }))
+          .filter(p => p.short).slice(0, 4);
+      } catch { points = null; }
+      if (points?.length) explanation = points.map((p, i) => `${i + 1}. ${p.short}${p.more ? ` ${p.more}` : ''}${p.source ? ` (מקור: ${p.source})` : ''}`).join('\n');
+    }
     const speakers = kbSpeakersOf(entries, side, explanation);
     const payload = {
       explanation,
+      ...(points?.length ? { points } : {}),
       side,
       topics: entries.map(e => ({ id: e.id, title: e.title })),
       fromKb: entries.length > 0,
