@@ -1169,6 +1169,25 @@ function faithCacheKey(side, q) {
   return `${KB_VERSION}|${side}|${String(q).replace(/[?!.,״"'׳\s]+/g, ' ').trim().toLowerCase()}`;
 }
 
+/** פענוח טיעוני נגד: שורות «קצר || פירוט || מקור»; גיבוי — JSON (גם שבור, למשל עם " בתוך תנ"ך) */
+function parseRebutPoints(raw) {
+  const txt = String(raw || '').replace(/```[a-z]*\n?|```/gi, '').trim();
+  const clean = (t) => String(t || '').replace(/^\s*(?:\d+[.)]|[-•*])\s*/, '').replace(/^["'\s]+|["'\s,]+$/g, '').trim();
+  let pts = txt.split(/\n+/).filter(l => l.includes('||')).map(l => {
+    const [a, b, c] = l.split('||');
+    return { short: clean(a), more: clean(b), source: clean(c) };
+  });
+  if (!pts.length && txt.includes('"short"')) {
+    const re = /"short"\s*:\s*"([\s\S]*?)"\s*,\s*"more"\s*:\s*"([\s\S]*?)"\s*,\s*"source"\s*:\s*"([\s\S]*?)"\s*\}/g;
+    let m; while ((m = re.exec(txt))) pts.push({ short: clean(m[1]), more: clean(m[2]), source: clean(m[3]) });
+  }
+  if (!pts.length) {
+    /* שורות ממוספרות רגילות — כל שורה = טיעון */
+    pts = txt.split(/\n+/).map(l => l.trim()).filter(l => /^\d+[.)]\s+/.test(l)).map(l => ({ short: clean(l), more: '', source: '' }));
+  }
+  return pts.filter(p => p.short && !/^[{}\[\]]+$/.test(p.short)).slice(0, 4);
+}
+
 app.post('/api/faith-science', async (req, res) => {
   const query = String(req.body?.query || '').trim().slice(0, 1500);
   const side = req.body?.side === 'science' ? 'science' : 'religion';
@@ -1216,7 +1235,7 @@ app.post('/api/faith-science', async (req, res) => {
   /* מצב ויכוח חי: פלט JSON של טיעוני נגד ממוקדים בלבד */
   const rebutRules = [
     'מצב ויכוח חי. הצד שכנגד אמר עכשיו את הטענה שלמטה. תפקידך: לתת למשתמש טיעוני נגד שסותרים את הטענה הזאת עצמה — ישירות, בעובדות.',
-    'החזר JSON בלבד, בלי שום טקסט לפניו או אחריו, במבנה: {"points":[{"short":"...","more":"...","source":"..."}]}',
+    'פורמט הפלט — קשיח: כל טיעון בשורה נפרדת אחת, בשלושה חלקים מופרדים ב־" || ": short || more || source . בלי מספור, בלי JSON, בלי כותרות ובלי שום שורה אחרת. לקיצורים עבריים השתמש בגרשיים ״ (תנ״ך, חז״ל).',
     'short: משפט אחד קצר (עד 15 מילים) שסותר את הטענה בעובדה קונקרטית — מספר, ממצא, פסוק או מקור. בלי פתיח, בלי «הטענה חסרת בסיס», בלי שם המשיב. דוגמאות: לטענה «העולם נברא לפני 5700 שנה» — "היקום קיים כ־13.8 מיליארד שנה."; לטענה «התנ״ך הוכתב מאלוהים למשה בהר סיני» — "התנ״ך נכתב בידי סופרים רבים לאורך מאות שנים, ונחתם לפני כ־2000 שנה."',
     'more: 1–2 משפטים שמרחיבים את אותה נקודה בלבד (איך יודעים, מה הממצא).',
     'source: 1–3 מקורות מתוך בסיס הידע שעליהם הנקודה נשענת, מופרדים ב־" · " — תחום או מחקר ושמות הדוברים כפי שמופיעים שם (למשל "חקר המקרא · ד״ר יגאל בן נון"). אם אין מקור כזה בבסיס הידע — מחרוזת ריקה.',
@@ -1261,13 +1280,7 @@ app.post('/api/faith-science', async (req, res) => {
     }
     let points = null;
     if (rebut) {
-      try {
-        const m = explanation.match(/\{[\s\S]*\}/);
-        const j = m ? JSON.parse(m[0]) : null;
-        points = (Array.isArray(j?.points) ? j.points : [])
-          .map(p => ({ short: String(p.short || '').trim(), more: String(p.more || '').trim(), source: String(p.source || '').trim() }))
-          .filter(p => p.short).slice(0, 4);
-      } catch { points = null; }
+      points = parseRebutPoints(explanation);
       if (points?.length) explanation = points.map((p, i) => `${i + 1}. ${p.short}${p.more ? ` ${p.more}` : ''}${p.source ? ` (מקור: ${p.source})` : ''}`).join('\n');
     }
     const speakers = kbSpeakersOf(entries, side, explanation);
@@ -1281,7 +1294,7 @@ app.post('/api/faith-science', async (req, res) => {
       speakers,
       sources: kbSourceLinks(entries, side),
     };
-    if (explanation) {
+    if (explanation && (!rebut || points?.length)) {
       if (FAITH_CACHE.size >= FAITH_CACHE_MAX) FAITH_CACHE.delete(FAITH_CACHE.keys().next().value);
       FAITH_CACHE.set(cacheKey, { at: Date.now(), payload });
     }
