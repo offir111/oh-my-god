@@ -1229,10 +1229,22 @@ app.post('/api/philosopher', async (req, res) => {
       text = String(r.choices?.[0]?.message?.content || '').trim();
     }
     const clean = (t) => String(t || '').replace(/^\s*(?:\d+[.)]|[-•*])\s*/, '').trim();
-    const points = String(text).replace(/```[a-z]*\n?|```/gi, '').split(/\n+/).filter(l => l.includes('||'))
-      .map(l => { const [a, b] = l.split('||'); return { short: clean(a), more: clean(b), source: '' }; })
-      .filter(p => p.short).slice(0, 9);
-    const payload = { name, points, web: web.map(w => ({ title: w.title, url: w.url })) };
+    const body = String(text).replace(/```[a-z]*\n?|```/gi, '').replace(/\*\*/g, '').trim();
+    const SEP = /\s*(?:\|\||‖|\|\s\|)\s*/;
+    let points = body.split(/\n+/).filter(l => SEP.test(l))
+      .map(l => { const [a, ...b] = l.split(SEP); return { short: clean(a), more: clean(b.join(' ')), source: '' }; })
+      .filter(p => p.short);
+    if (!points.length) {
+      /* המודל לא שמר על הפורמט — כל שורה/פסקה = סעיף: המשפט הראשון קצר, השאר «המשך» */
+      points = body.split(/\n+/).map(l => clean(l)).filter(l => l.length > 12 && !/^#/.test(l)).map(l => {
+        const m = l.match(/^[\s\S]{12,220}?[.!?](?=\s|$)/);
+        const short = m ? m[0] : l.slice(0, 200);
+        return { short, more: l.slice(short.length).trim(), source: '' };
+      });
+    }
+    points = points.slice(0, 9);
+    if (!points.length) console.warn('[philosopher] empty output for', name, '| raw:', String(text).slice(0, 300));
+    const payload = { name, points, web: web.map(w => ({ title: w.title, url: w.url })), ...(points.length ? {} : { rawLen: String(text).length }) };
     if (points.length) {
       if (PHILO_CACHE.size > 300) PHILO_CACHE.delete(PHILO_CACHE.keys().next().value);
       PHILO_CACHE.set(ck, { at: Date.now(), payload });
