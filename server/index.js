@@ -1188,6 +1188,62 @@ function parseRebutPoints(raw) {
   return pts.filter(p => p.short && !/^[{}\[\]]+$/.test(p.short)).slice(0, 4);
 }
 
+/* ── פילוסוף: מידע תמציתי (מי היה, פועלו, עמדותיו, ציטוטים) — סעיפים «קצר || המשך» ── */
+const PHILO_CACHE = new Map();
+app.post('/api/philosopher', async (req, res) => {
+  const name = String(req.body?.name || '').trim().slice(0, 80);
+  if (!name) return res.status(400).json({ error: 'missing name' });
+  const local = req.body?.local || {};
+  const years = String(local.years || '').slice(0, 40);
+  const quotes = Array.isArray(local.quotes) ? local.quotes.map(q => String(q).slice(0, 300)).slice(0, 6) : [];
+  const ideas = Array.isArray(local.ideas) ? local.ideas.map(x => String(x?.text || x).slice(0, 400)).slice(0, 6) : [];
+  const ck = name;
+  const hit = PHILO_CACHE.get(ck);
+  if (hit && Date.now() - hit.at < 7 * 24 * 3600 * 1000) return res.json({ ...hit.payload, cached: true });
+  const web = await wikiHeContext(name, { limit: 1 }).catch(() => []);
+  const kb = [
+    years ? `שנים: ${years}` : '',
+    quotes.length ? `אימרות שמופיעות במאגר שלנו:\n${quotes.map(q => `- ${q}`).join('\n')}` : '',
+    ideas.length ? `רעיונות שלו במאגר שלנו:\n${ideas.map(q => `- ${q}`).join('\n')}` : '',
+  ].filter(Boolean).join('\n\n');
+  const sys = [
+    'אתה מרצה לפילוסופיה. כתוב סקירה תמציתית בעברית על ההוגה שנשאל.',
+    'פורמט קשיח: כל סעיף בשורה אחת: short || more . בלי מספור, בלי markdown, בלי שורות אחרות.',
+    'short: מתחיל בשם הסעיף ונקודתיים, ואחריו משפט אחד קצר (עד 18 מילים). more: 2–4 משפטים שמרחיבים.',
+    'הסעיפים, בסדר הזה: "מי היה:" · "פועלו העיקרי:" · "על אלוהים ודת:" · "על מדע, קיום ומקום האדם:" · ואחריהם 2–4 סעיפים "ציטוט:" — בכל אחד ציטוט זכור אחד במירכאות «» ב־short, וב־more ההקשר והמשמעות.',
+    'ציטוטים — כלל קשיח: רק ציטוטים מפורסמים שאתה בטוח שהם שלו (או שמופיעים במאגר שלנו). אם ייחוס במחלוקת — כתוב זאת ב־more. אל תמציא ציטוטים, תאריכים או ספרים.',
+    'המאגר שלנו הוא המקור הראשי; ויקיפדיה משלימה.',
+  ].join('\n');
+  const messages = [
+    { role: 'system', content: sys },
+    { role: 'user', content: [kb ? `המאגר שלנו:\n${kb}` : '', web.length ? `ויקיפדיה:\n${web.map(w => `${w.title}: ${w.extract}`).join('\n')}` : '', `ההוגה: ${name}`].filter(Boolean).join('\n\n') },
+  ];
+  try {
+    let text = '';
+    if (claudeEnabled()) {
+      try { text = await claudeComplete({ messages, max_tokens: 1100, skipKb: true }); } catch (e) { console.warn('[philosopher] claude failed:', e?.message); }
+    }
+    if (!text) {
+      if (!process.env.GROQ_API_KEY) return res.status(503).json({ error: 'שירות ה־AI לא זמין כרגע' });
+      const r = await chatCompletionWithFallback(groqForApiRoutes(), { max_tokens: 1000, temperature: 0.3, messages, skipKb: true }, 'philosopher');
+      text = String(r.choices?.[0]?.message?.content || '').trim();
+    }
+    const clean = (t) => String(t || '').replace(/^\s*(?:\d+[.)]|[-•*])\s*/, '').trim();
+    const points = String(text).replace(/```[a-z]*\n?|```/gi, '').split(/\n+/).filter(l => l.includes('||'))
+      .map(l => { const [a, b] = l.split('||'); return { short: clean(a), more: clean(b), source: '' }; })
+      .filter(p => p.short).slice(0, 9);
+    const payload = { name, points, web: web.map(w => ({ title: w.title, url: w.url })) };
+    if (points.length) {
+      if (PHILO_CACHE.size > 300) PHILO_CACHE.delete(PHILO_CACHE.keys().next().value);
+      PHILO_CACHE.set(ck, { at: Date.now(), payload });
+    }
+    res.json(payload);
+  } catch (e) {
+    console.error('[philosopher]', e?.message);
+    res.status(500).json({ error: 'שגיאה בקבלת מידע' });
+  }
+});
+
 app.post('/api/faith-science', async (req, res) => {
   const query = String(req.body?.query || '').trim().slice(0, 1500);
   const side = req.body?.side === 'science' ? 'science' : 'religion';
