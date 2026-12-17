@@ -1076,6 +1076,18 @@ const KB_CATEGORY_OF = {
   'teshuva-yetzia': 'עם ישראל',
 };
 
+/* רשימת גרעין המומחים לחלונית «עורכים מורשים» — נקראת מהקובץ בכל בקשה, כך שמומחים חדשים מופיעים מיד */
+app.get('/api/kb-experts', (req, res) => {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'data', 'kbExperts.json'), 'utf8'));
+    const experts = (j.experts || []).map(x => ({ name: x.name, side: x.side, role: x.role || '', where: Array.isArray(x.where) ? x.where : [] }));
+    res.set('Cache-Control', 'public, max-age=300');
+    res.json({ experts });
+  } catch (e) {
+    res.status(500).json({ error: 'experts unavailable' });
+  }
+});
+
 /** גרעין המומחים (data/kbExperts.json) — לתגיות «מי אמר» בתשובות */
 let KB_EXPERTS = [];
 try {
